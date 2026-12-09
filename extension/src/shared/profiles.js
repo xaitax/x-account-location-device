@@ -19,9 +19,9 @@ export const DEFAULT_PROFILE_ID = 'default';
 export const PROFILE_STORAGE_KEY = 'x_filter_profiles_v1';
 export const PROFILE_LIMITS = Object.freeze({ MAX_PROFILES: 50, MAX_NAME_LENGTH: 40, MAX_RULES: 10000, MAX_BYTES: 4 * 1024 * 1024 });
 export const PROFILE_SETTING_KEYS = Object.freeze([
-    'showVpnUsers', 'alwaysShowFollowing', 'hideRelatedPosts', 'regionCountrySelections',
+    'showVpnUsers', 'alwaysShowFollowing', 'hideRelatedPosts', 'regionCountrySelections', 'locationFiltersVerifiedOnly',
     'bioTagsMatchLocation', 'linksMatchLocation', 'minFollowing', 'minPosts',
-    'minHandleDigits', 'minDisplayNameDigits', 'highlightBlockedTweets', 'highlightInLists'
+    'minHandleDigits', 'minDisplayNameDigits', 'maxAccountAgeDays', 'defaultAvatar', 'highlightBlockedTweets', 'highlightInLists'
 ]);
 
 export function isProfileId(value) {
@@ -78,7 +78,7 @@ export function profileFilters(value = {}, { strict = true } = {}) {
     const result = {};
     for (const source of FILTER_SOURCES) {
         const values = Object.hasOwn(value, source.field) ? value[source.field] : [];
-        if (!Array.isArray(values) || values.length > PROFILE_LIMITS.MAX_RULES) throw new TypeError(`Invalid profile ${source.field}.`);
+        if (!Array.isArray(values)) throw new TypeError(`Invalid profile ${source.field}.`);
         const normalized = values.map(raw => normalizeProfileRule(source, raw));
         if (strict && normalized.some(rule => !rule)) throw new TypeError(`Invalid profile ${source.field} filter.`);
         result[source.field] = [...new Set(normalized.filter(Boolean))];
@@ -86,7 +86,32 @@ export function profileFilters(value = {}, { strict = true } = {}) {
     return result;
 }
 
-/** Validate portable profile data before restoring anything, retaining no unknown fields. */
+const byteSize = value => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+
+/**
+ * The limits stop growth; they never refuse what is already saved. Lists from before
+ * profiles (4.3 and earlier) had no limit, so a saved list or record may already be over one.
+ * Backups bring their lists whole (lists: false) and answer only to the size limit.
+ */
+export function checkProfileGrowth(previous, next, { lists = true } = {}) {
+    if (lists) {
+        for (const profile of next.profiles) {
+            const before = previous.profiles.find(item => item.id === profile.id)?.filters;
+            for (const { field } of FILTER_SOURCES) {
+                const count = profile.filters[field].length;
+                if (count > PROFILE_LIMITS.MAX_RULES && count > (before?.[field]?.length ?? 0)) {
+                    throw new RangeError(`A list can hold up to ${PROFILE_LIMITS.MAX_RULES.toLocaleString('en-US')} entries. Remove some before adding more.`);
+                }
+            }
+        }
+    }
+    const filters = state => state.profiles.map(profile => profile.filters);
+    if (byteSize(next) > PROFILE_LIMITS.MAX_BYTES && byteSize(filters(next)) > byteSize(filters(previous))) {
+        throw new RangeError('Your filters are too large to save. Remove some entries before adding more.');
+    }
+}
+
+/** Validate the structure of portable profile data, retaining no unknown fields. Size limits apply when saving. */
 export function normalizeProfilesBackup(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 ||
         !Array.isArray(value.profiles) || value.profiles.length < 1 || value.profiles.length > PROFILE_LIMITS.MAX_PROFILES) {
@@ -115,7 +140,5 @@ export function normalizeProfilesBackup(value) {
     if (Object.keys(accounts).length > 1000) throw new TypeError('Too many profile account assignments.');
     const editorProfileId = value.editorProfileId ?? DEFAULT_PROFILE_ID;
     if (!ids.has(editorProfileId)) throw new TypeError('Invalid selected profile.');
-    const result = { version: 1, profiles, accounts, editorProfileId };
-    if (new TextEncoder().encode(JSON.stringify(result)).byteLength > PROFILE_LIMITS.MAX_BYTES) throw new TypeError('Profile data is too large.');
-    return result;
+    return { version: 1, profiles, accounts, editorProfileId };
 }

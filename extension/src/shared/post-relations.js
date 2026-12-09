@@ -101,12 +101,17 @@ export function projectPostRelation(value) {
     if (!id) return null;
     const legacy = tweet.legacy && typeof tweet.legacy === 'object' ? tweet.legacy : tweet;
     const record = { id, author: tweetAuthor(tweet), authorId: tweetAuthorId(tweet), language: legacy.lang ?? tweet.lang };
-    if (isPostId(legacy.in_reply_to_status_id_str)) {
-        record.replyToId = legacy.in_reply_to_status_id_str;
-        record.replyToAuthor = legacy.in_reply_to_screen_name;
+    // The classic app's responses name parents in legacy; the rebuilt app's in
+    // reply_to_results, reply_to_user_results and quoted_tweet_results.
+    const replyToId = legacy.in_reply_to_status_id_str ?? tweet.reply_to_results?.rest_id;
+    if (isPostId(replyToId)) {
+        record.replyToId = replyToId;
+        record.replyToAuthor = legacy.in_reply_to_screen_name ??
+            tweet.reply_to_user_results?.result?.core?.screen_name;
     }
-    const quoted = unwrapTweet(tweet.quoted_status_result?.result ?? tweet.quoted_status ?? legacy.quoted_status);
-    const quoteId = tweetId(quoted) ?? legacy.quoted_status_id_str;
+    const quoted = unwrapTweet(tweet.quoted_status_result?.result ?? tweet.quoted_tweet_results?.result ??
+        tweet.quoted_status ?? legacy.quoted_status);
+    const quoteId = tweetId(quoted) ?? legacy.quoted_status_id_str ?? tweet.quoted_tweet_results?.rest_id;
     if (isPostId(quoteId)) {
         record.quoteId = quoteId;
         record.quoteAuthor = tweetAuthor(quoted);

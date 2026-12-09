@@ -46,7 +46,13 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
     const EVENT_SET_CHAT = 'x-posed-set-chat';
     const EVENT_CHAT_USERS = 'x-posed-chat-users';
     const EVENT_SHADOW_ROOT_READY = 'x-posed-shadow-root-ready';
-    const API_PATTERN = /x\.com\/i\/api\/graphql/;
+    // X's own API in both web apps: the classic app calls x.com/i/api/..., the
+    // rebuilt app api.x.com/... Chat shares that host in both apps. Its operations
+    // are never observed here; chat identities have their own narrower path.
+    const API_ORIGIN = 'https://api.x.com';
+    const PRIVATE_OPERATION = /^\/graphql\/[^/]+\/[A-Za-z]*(?:XChat|Inbox|Conversation|Message|Dm[A-Z])/;
+    // The lookup stays on the classic endpoint, which serves both apps. The rebuilt
+    // app's own AboutAccountQuery rotates its ID with each build.
     const ABOUT_QUERY_ID = 'XRqGa7EeokUU5kppkh13EA';
     const lookupQueue = new PacedLookupQueue({
         minIntervalMs: API_CONFIG.MIN_INTERVAL_MS,
@@ -182,16 +188,39 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         return false;
     }
 
-    function followingRequestKind(url, method = 'GET') {
+    /**
+     * The API path of one of X's own requests, the same for both web apps
+     * (for example /graphql/<id>/HomeTimeline), or null for anything else.
+     * @param {string|URL} url
+     * @returns {string|null}
+     */
+    function apiPath(url) {
         try {
             const parsed = new URL(url, location.href);
-            if (parsed.origin !== location.origin) return null;
-            if (/^\/i\/api\/graphql\/[^/]+\/[^/]+$/.test(parsed.pathname)) {
-                return { kind: 'graphql', path: parsed.pathname };
+            if (parsed.username || parsed.password) return null;
+            if (parsed.origin === location.origin && parsed.pathname.startsWith('/i/api/')) {
+                return parsed.pathname.slice('/i/api'.length);
             }
-            const mutation = /^\/i\/api\/1\.1\/friendships\/(create|destroy)\.json$/.exec(parsed.pathname);
+            return parsed.origin === API_ORIGIN ? parsed.pathname : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** X's public GraphQL, which profile enrichment may read. Never Chat. */
+    function isGraphqlUrl(url) {
+        const path = url ? apiPath(url) : null;
+        return !!path && /^\/graphql\/[^/]+\/[^/]+$/.test(path) && !PRIVATE_OPERATION.test(path);
+    }
+
+    function followingRequestKind(url, method = 'GET') {
+        try {
+            const path = apiPath(url);
+            if (!path) return null;
+            if (isGraphqlUrl(url)) return { kind: 'graphql', path };
+            const mutation = /^\/1\.1\/friendships\/(create|destroy)\.json$/.exec(path);
             if (method.toUpperCase() === 'POST' && mutation) {
-                return { kind: 'mutation', path: parsed.pathname, following: mutation[1] === 'create' };
+                return { kind: 'mutation', path, following: mutation[1] === 'create' };
             }
         } catch { /* Ignore non-X and malformed URLs. */ }
         return null;
@@ -603,7 +632,7 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         const postSnapshot = postRelationsResponseMatches(context?.postRelations, url, response.status) ? context.postRelations : null;
         if (chatResponseMatches(context?.chat, url, response.status)) relayChatIdentities(data, context.chat);
         // Never route a rejected friendship response through the profile walker.
-        if (snapshot || postSnapshot || (enrichmentEnabled && API_PATTERN.test(url))) tapPayload(url, data, via, snapshot, postSnapshot);
+        if (snapshot || postSnapshot || (enrichmentEnabled && isGraphqlUrl(url))) tapPayload(url, data, via, snapshot, postSnapshot);
     }
 
     const originalResponseJson = Response.prototype.json;
@@ -612,7 +641,7 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         try {
             const url = this.url || '';
             const context = responseContexts.get(this);
-            if ((enrichmentEnabled && API_PATTERN.test(url)) ||
+            if ((enrichmentEnabled && isGraphqlUrl(url)) ||
                 followingResponseMatches(context?.following, url, this.status) ||
                 postRelationsResponseMatches(context?.postRelations, url, this.status) ||
                 chatResponseMatches(context?.chat, url, this.status)) {
@@ -639,14 +668,16 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         let chatSnapshot = null;
         try {
             const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
-            isGraphql = Boolean(url) && API_PATTERN.test(url);
+            isGraphql = isGraphqlUrl(url);
             followingSnapshot = snapshotFollowingRequest(url, init?.method || input?.method || 'GET');
             postRelationsSnapshot = snapshotPostRelationsRequest(url, init?.method || input?.method || 'GET');
             chatSnapshot = snapshotChatRequest(url, init?.method || input?.method || 'GET');
 
             if (isGraphql) {
                 harvestStats.graphqlFetches++;
-                if (init?.headers) sendHeaders(init.headers);
+                // A Request object carries its own headers when init has none.
+                const headers = init?.headers ?? input?.headers;
+                if (headers) sendHeaders(headers);
             } else if (chatSnapshot) {
                 // A direct Chat visit may not have made a legacy GraphQL call.
                 // Reuse only this observed public-user request's normal credentials.
@@ -735,7 +766,7 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
     XMLHttpRequest.prototype.send = function() {
         try {
             const requestUrl = this._xPosedUrl;
-            const isGraphql = requestUrl && API_PATTERN.test(requestUrl);
+            const isGraphql = isGraphqlUrl(requestUrl);
             const followingSnapshot = snapshotFollowingRequest(requestUrl, this._xPosedMethod);
             const postRelationsSnapshot = snapshotPostRelationsRequest(requestUrl, this._xPosedMethod);
             const chatSnapshot = snapshotChatRequest(requestUrl, this._xPosedMethod || 'GET');

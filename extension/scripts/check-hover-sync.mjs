@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseAst } from 'rollup/parseAst';
 import { LRUCache } from '../src/shared/lru-cache.js';
+import { qualifySelector } from '../src/shared/constants.js';
 
 function productionFunctions(path, names) {
     const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -48,7 +49,7 @@ function environment() {
     };
     const context = vm.createContext({
         userInfoCache, badgeSnapshots, document, chatBadges: null,
-        CSS_CLASSES: { INFO_BADGE: 'badge' }, SELECTORS: { USERNAME: 'user', USER_CELL: 'cell' },
+        CSS_CLASSES: { INFO_BADGE: 'badge' }, SELECTORS: { USERNAME: 'user', USER_CELL: 'cell' }, qualifySelector,
         filterSets: { blockedAffiliations: new Set(), blockedAccounts: new Set() },
         updateBlockedTweets: (...args) => filterPasses.push(args),
         currentFilters: () => ({}),
@@ -230,6 +231,60 @@ check('Affiliation metadata re-derives filter visibility without replacing an un
     assert.equal(e.rebuilds(), 0);
     assert.equal(e.filterPasses.length, 1);
     assert.equal(e.filterPasses[0][1].has('alpha'), true);
+});
+
+// The setup guide renders the production badge in demo mode: Share never starts a capture.
+function badgeEnvironment() {
+    const shares = [], attached = [], buttons = [];
+    class FakeElement {
+        constructor(tag) { this.tag = tag; this.children = []; this.listeners = {}; this.dataset = {}; this.attributes = {}; }
+        appendChild(child) { this.children.push(child); return child; }
+        insertBefore(child) { this.children.push(child); return child; }
+        setAttribute(name, value) { this.attributes[name] = value; }
+        addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
+        querySelector() { return null; }
+        closest(selector) { return selector === 'article' ? { tweet: true } : null; }
+        set className(value) { this._className = value; if (value === 'x-capture-btn') buttons.push(this); }
+        get className() { return this._className; }
+    }
+    const document = { createElement: tag => new FakeElement(tag) };
+    const host = new FakeElement('div');
+    const context = vm.createContext({
+        document, badgeSnapshots: new WeakMap(), CSS_CLASSES: { INFO_BADGE: 'badge' }, SELECTORS: { TWEET: 'article' },
+        applyBadgeAppearance() {}, sanitizeText: value => value, getDeviceCountry: () => null, formatCountryName: value => value,
+        flagImage: () => new FakeElement('img'), deviceIcon: () => new FakeElement('svg'), glyph: () => new FakeElement('svg'),
+        makeSep: () => new FakeElement('span'), findInsertionPoint: () => ({ target: host, ref: null }),
+        findUserCellInsertionPoint: () => ({ target: host, ref: null }),
+        hovercard: { attach: (_badge, options) => attached.push(options), hide() {} },
+        captureEvidence: (...args) => shares.push(args)
+    });
+    vm.runInContext(`${productionFunctions('../src/content/ui.js', ['updateBadgeInfo', 'createBadge'])}
+        globalThis.create = createBadge;`, context);
+    const info = { location: 'United States', device: 'United States App Store', locationAccurate: true };
+    const make = options => {
+        const owner = new FakeElement('div');
+        context.create(owner, 'elonmusk', info, false, {}, null, null, null, 'Elon Musk', null, { target: host, ref: null }, options);
+        const button = buttons.at(-1);
+        for (const callback of button.listeners.click || []) callback({ preventDefault() {}, stopPropagation() {} });
+        return button;
+    };
+    return { shares, attached, make };
+}
+
+check('Demo badges never start a share and open a demo account card', () => {
+    const live = badgeEnvironment();
+    live.make();
+    assert.equal(live.shares.length, 1, 'outside demo mode the same click starts the share flow');
+    assert.notEqual(live.attached[0].demo, true);
+
+    const demo = badgeEnvironment();
+    const hints = [];
+    const demoCard = { getState: () => ({}), onAction() {} };
+    const button = demo.make({ demo: true, onDemoShare: target => hints.push(target), demoCard });
+    assert.equal(demo.shares.length, 0, 'demo Share never captures or opens Quote, Reply or New post');
+    assert.deepEqual(hints, [button]);
+    assert.equal(demo.attached[0].demo, true, 'the account card opens in demo mode too');
+    assert.equal(demo.attached[0].demoCard, demoCard, 'the card gets the guide’s state and hint handler');
 });
 
 console.log(`${groups} hover synchronization regression groups passed.`);

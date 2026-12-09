@@ -12,52 +12,68 @@
 </head>
 <body>
     <div class="options-container">
-        <!-- What's New Banner (hidden by default, shown on update) -->
+        <!-- What's New Banner (hidden by default, shown once after a major or minor update) -->
         <div class="whats-new-banner" id="whats-new-banner" role="region" aria-labelledby="whats-new-title" style="display: none;">
             <button type="button" class="whats-new-close" id="whats-new-close" aria-label="Dismiss what's new" data-settings-icon="close"></button>
             <div class="whats-new-content">
-                <h2 id="whats-new-title"><span id="release-heading">What's new in X-Posed</span> <span data-release-version>4.4.0</span></h2>
-                <p class="whats-new-subtitle">Switch your filters. Take the context with you.</p>
+                <div class="whats-new-hero">
+                    <!-- The release number inside the orbit from the X-Posed logo. Decorative; the heading names the version. -->
+                    <div class="whats-new-mark" aria-hidden="true">
+                        <svg class="whats-new-orbit whats-new-orbit-back" viewBox="0 0 240 150" focusable="false">
+                            <g transform="rotate(-14 120 75)">
+                                <path class="whats-new-orbit-ring" pathLength="1" d="M 8 75 A 112 40 0 0 1 232 75"/>
+                                <circle class="whats-new-orbit-dot" cx="28.3" cy="52.1" r="3"/>
+                            </g>
+                        </svg>
+                        <span class="whats-new-number" data-release-version="short">5.0</span>
+                        <svg class="whats-new-orbit whats-new-orbit-front" viewBox="0 0 240 150" focusable="false">
+                            <g transform="rotate(-14 120 75)">
+                                <path class="whats-new-orbit-ring" pathLength="1" d="M 232 75 A 112 40 0 0 1 8 75"/>
+                                <circle class="whats-new-orbit-dot" cx="192" cy="105.6" r="4"/>
+                            </g>
+                        </svg>
+                    </div>
+                    <div class="whats-new-intro">
+                        <h2 id="whats-new-title">
+                            <span class="whats-new-kicker"><span id="release-heading">What’s new in X-Posed</span><span class="visually-hidden"> <span data-release-version="short">5.0</span>:</span></span>
+                            <span class="whats-new-headline">Ready for X’s new design</span>
+                        </h2>
+                        <p class="whats-new-subtitle">X is moving everyone to a rebuilt website. X-Posed now works in both the classic and the new design and recognizes which one each tab shows, so there’s nothing to switch.</p>
+                        <div class="whats-new-actions">
+                            <a href="https://github.com/xaitax/x-account-location-device/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="whats-new-changelog">Full changelog &amp; credits</a>
+                        </div>
+                    </div>
+                </div>
 
                 <div class="whats-new-features">
-                    <section class="whats-new-feature" aria-labelledby="whats-new-filters-title">
-                        <h3 id="whats-new-filters-title"><span class="settings-icon" data-settings-icon="shield" aria-hidden="true"></span>Your feed. Your profiles.</h3>
-                        <p>Name a set of filters for work, personal browsing or anything else. Switch in a click, and each X account remembers its choice.</p>
+                    <section class="whats-new-feature" aria-labelledby="whats-new-rules-title">
+                        <h3 id="whats-new-rules-title"><span class="settings-icon" data-settings-icon="userCircle" aria-hidden="true"></span>New account rules</h3>
+                        <p>Catch accounts that joined X in the last days you choose, or that still use X’s default picture. Combine them with any other account rule.</p>
+                        <a href="#panel-blocking" class="whats-new-open whats-new-link" data-target="panel-blocking" data-blocking-tab="add" data-blocking-editor="accounts">Open account rules<span class="settings-icon" data-settings-icon="chevronRight" aria-hidden="true"></span></a>
                     </section>
 
-                    <section class="whats-new-feature" aria-labelledby="whats-new-cards-title">
-                        <h3 id="whats-new-cards-title"><span class="settings-icon" data-settings-icon="copy" aria-hidden="true"></span>A post worth sharing.</h3>
-                        <p>Turn a post into a polished card with its text, photos, country and device details. Use <strong>Copy</strong> to share it, or <strong>Save</strong> to keep it.</p>
+                    <section class="whats-new-feature" aria-labelledby="whats-new-verified-title">
+                        <h3 id="whats-new-verified-title"><span class="settings-icon" data-settings-icon="verified" aria-hidden="true"></span>Verified accounts only</h3>
+                        <p>Location filters can match only accounts with a checkmark. Everyone else from the places you filter stays visible.</p>
+                        <a href="#panel-blocking" class="whats-new-open whats-new-link" data-target="panel-blocking" data-blocking-tab="behavior" data-focus-id="x-g-behavior-locationFiltersVerifiedOnly">Open Behavior<span class="settings-icon" data-settings-icon="chevronRight" aria-hidden="true"></span></a>
                     </section>
 
-                    <section class="whats-new-feature" aria-labelledby="whats-new-chat-title">
-                        <h3 id="whats-new-chat-title"><span class="settings-icon" data-settings-icon="messageCircle" aria-hidden="true"></span>Context in your chats.</h3>
-                        <p>Country flags, devices and account cards now come to one-to-one chats. They appear wherever X-Posed can identify the account.</p>
+                    <section class="whats-new-feature" aria-labelledby="whats-new-popup-title">
+                        <h3 id="whats-new-popup-title"><span class="settings-icon" data-settings-icon="chart" aria-hidden="true"></span>A clearer popup</h3>
+                        <p>Click X-Posed in your toolbar to see how many posts your filters caught and where they came from, switch Hide or Highlight, and open your filters.</p>
                     </section>
                 </div>
 
-                <div class="whats-new-actions">
-                    <a href="#panel-blocking" class="btn btn-primary whats-new-open" data-target="panel-blocking">Try profiles</a>
-                    <a href="https://github.com/xaitax/x-account-location-device/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="whats-new-changelog">Full changelog &amp; credits</a>
-                </div>
-                <aside class="whats-new-notice" aria-labelledby="whats-new-redesign-title">
-                    <span class="settings-icon" data-settings-icon="infoCircle" aria-hidden="true"></span>
-                    <div>
-                        <h3 id="whats-new-redesign-title">A heads-up about X’s redesign</h3>
-                        <p>X is gradually rolling out a rebuilt website. Some X-Posed features may temporarily stop working as it reaches your account. I can’t fully test the new signed-in experience yet, but I’ll start adapting the extension as soon as it’s available to me.</p>
-                        <a href="https://blog.x.com/en/engineering/rebuilding-the-global-town-square-from-scratch" target="_blank" rel="noopener noreferrer">Read X’s announcement</a>
-                    </div>
-                </aside>
+                <p class="whats-new-also"><strong>Also in 5.0:</strong> hidden posts no longer leave gaps in conversations, flags are back in Chat inboxes, and the popup tells you when X limits lookups.</p>
+
                 <aside class="whats-new-cta" aria-labelledby="whats-new-support-title">
+                    <span class="whats-new-support-icon" aria-hidden="true"><span class="settings-icon" data-settings-icon="heart"></span></span>
                     <div class="whats-new-support-copy">
-                        <h3 id="whats-new-support-title" class="whats-new-support-title">
-                            <span class="settings-icon" data-settings-icon="heart" aria-hidden="true"></span>
-                            You make this possible
-                        </h3>
-                        <p><strong>A massive thank-you to everyone who’s donated.</strong> You help pay for the community cache and infrastructure, and keep X-Posed free for everyone.</p>
+                        <h3 id="whats-new-support-title" class="whats-new-support-title">Help keep <span class="nowrap">X-Posed</span> running</h3>
+                        <p><strong>A big thank-you to everyone who has donated.</strong> <span class="nowrap">X-Posed</span> is free, and I’d like to keep it that way. The servers behind the community cache cost <mark class="whats-new-support-mark">about US$200 a month</mark>, and donations cover only part of that so far. If <span class="nowrap">X-Posed</span> is useful to you, a coffee helps keep it running.</p>
                     </div>
                     <div class="whats-new-support-actions">
-                        <a href="https://ko-fi.com/M4M61EP5XL" target="_blank" rel="noopener noreferrer" class="btn whats-new-support-action">
+                        <a href="https://ko-fi.com/M4M61EP5XL" target="_blank" rel="noopener noreferrer" class="btn whats-new-support-action whats-new-support-primary">
                             <span class="settings-icon" data-settings-icon="coffee" aria-hidden="true"></span>
                             Buy me a coffee
                         </a>
@@ -155,7 +171,7 @@
                         </div>
                     </div>
                     <h3 class="settings-subtitle">Troubleshooting</h3>
-                    <p class="section-hint">Enable detailed logs when you need to investigate a problem.</p>
+                    <p class="section-hint">Use these when you need to investigate a problem.</p>
                     <div class="settings-group">
                         <div class="option-row">
                             <div class="option-info">
@@ -409,6 +425,16 @@
 
             <!-- About (with Support Development footer card) -->
             <div class="xp-panel" id="panel-about">
+            <!-- Setup guide -->
+            <section class="options-section guide-section">
+                <h2 class="section-title">
+                    <span class="settings-icon" data-settings-icon="infoCircle" aria-hidden="true"></span>
+                    New to X-Posed?
+                </h2>
+                <p class="section-description">A five-step guide to the badge, the account card, blocking countries and Hide or Highlight. It starts from your current filters.</p>
+                <a href="../welcome/welcome.html" target="_blank" rel="noopener" class="btn btn-primary" id="link-guide-settings">Open the setup guide</a>
+            </section>
+
             <!-- Support Development -->
             <section class="options-section support-section">
                 <h2 class="section-title">
@@ -456,7 +482,7 @@
                 </h2>
 
                 <div class="about-info">
-                    <p><strong>X-Posed</strong> v<span id="version">4.4.0</span></p>
+                    <p><strong>X-Posed</strong> v<span id="version">5.0.0</span></p>
                     <p class="text-muted">See where X users are located and what devices they use.</p>
                     
                     <div class="about-links">

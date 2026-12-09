@@ -5,6 +5,7 @@
  */
 
 import { COUNTRY_FLAGS, REGION_FLAGS, SELECTORS, canonicalCountry } from './constants.js';
+import { XP_ROLE, viewerProfileLink, xwebBadgeSlot, xwebScreenName } from './x-layout.js';
 
 /**
  * Debounce function - delays execution until after wait milliseconds have elapsed
@@ -235,6 +236,11 @@ function currentProfileHandle() {
 }
 
 export function extractUsername(element) {
+    // The rebuilt app's marked authors and people rows name their handle explicitly.
+    if (element?.hasAttribute?.(XP_ROLE.AUTHOR) || element?.hasAttribute?.(XP_ROLE.USER_CELL)) {
+        return xwebScreenName(element);
+    }
+
     // 1. Try to find the username link (Timeline/Feed)
     const link = element.querySelector('a[href^="/"]');
     if (link) {
@@ -307,8 +313,8 @@ export function getLoggedInUsername() {
     if (_loggedInUser !== null && now - _loggedInUserAt < LOGGED_IN_USER_TTL_MS) {
         return _loggedInUser;
     }
-    // Try to find the profile link in the sidebar
-    const profileLink = document.querySelector('[data-testid="AppTabBar_Profile_Link"]');
+    // The Profile link in the side navigation, in either X web app
+    const profileLink = viewerProfileLink();
     if (profileLink) {
         const href = profileLink.getAttribute('href');
         if (href && href.startsWith('/')) {
@@ -328,6 +334,9 @@ export function getLoggedInUsername() {
  * @returns {{target: HTMLElement, ref: Node|null}|null} - Insertion point or null if not found
  */
 export function findInsertionPoint(container, screenName) {
+    // The rebuilt app keeps badges outside X's hover anchors (see x-layout.js).
+    if (container.hasAttribute?.(XP_ROLE.AUTHOR)) return xwebBadgeSlot(container);
+
     // 1. Profile Header Specific Logic
     const isProfileHeader = !container.querySelector('time') &&
         (container.querySelector('[data-testid="userFollowIndicator"]') !== null ||

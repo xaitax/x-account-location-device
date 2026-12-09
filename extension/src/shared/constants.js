@@ -126,14 +126,34 @@ export const API_CONFIG = {
 };
 
 // DOM selectors for X platform
+// Each role lists the classic web app's test id and the rebuilt app's X-Posed mark
+// (data-xp-*, set by shared/x-layout.js). A page only ever contains one of the two.
 export const SELECTORS = {
-    USERNAME: '[data-testid="UserName"], [data-testid="User-Name"]',
-    TWEET: 'article[data-testid="tweet"]',
-    USER_CELL: '[data-testid="UserCell"]',
-    PROFILE_LINK: '[data-testid="AppTabBar_Profile_Link"]',
+    USERNAME: '[data-testid="UserName"], [data-testid="User-Name"], [data-xp-author]',
+    /** A post's author group (USERNAME without the classic profile header). */
+    POST_AUTHOR: '[data-testid="User-Name"], [data-xp-author]',
+    TWEET: 'article[data-testid="tweet"], article[data-xp-post]',
+    TWEET_TEXT: '[data-testid="tweetText"], [data-xp-text]',
+    /** A post's photos. The rebuilt app labels its media links itself. */
+    POST_IMAGE: '[data-testid="tweetPhoto"] img, [data-engagement-action="media"] img',
+    /** The list row framing a post. */
+    CELL: '[data-testid="cellInnerDiv"], [data-xp-cell]',
+    USER_CELL: '[data-testid="UserCell"], [data-xp-user-cell]',
     PRIMARY_NAV: 'nav[aria-label="Primary"]',
     NAV_ROLE: 'nav[role="navigation"]'
 };
+
+/**
+ * Add one condition to every alternative of a selector list. Appending it to the
+ * string would bind it to the last alternative only:
+ * qualifySelector('a, b', '[x]') is 'a[x], b[x]', while 'a, b' + '[x]' is 'a, b[x]'.
+ * @param {string} selector - A comma-separated list without commas inside values.
+ * @param {string} condition - A compound suffix such as '[data-x-block="hide"]'.
+ * @returns {string}
+ */
+export function qualifySelector(selector, condition) {
+    return selector.split(',').map(part => `${part.trim()}${condition}`).join(', ');
+}
 
 // CSS class names
 export const CSS_CLASSES = {
@@ -183,6 +203,7 @@ export const MESSAGE_TYPES = {
     GET_THEME: 'GET_THEME',
     SET_THEME: 'SET_THEME',
     GET_RATE_LIMIT_STATUS: 'GET_RATE_LIMIT_STATUS',
+    REPORT_RATE_LIMIT: 'REPORT_RATE_LIMIT',
     
     // Import/Export
     IMPORT_DATA: 'IMPORT_DATA',
@@ -194,6 +215,9 @@ export const MESSAGE_TYPES = {
     GET_CLOUD_SERVER_STATS: 'GET_CLOUD_SERVER_STATS',
     SYNC_LOCAL_TO_CLOUD: 'SYNC_LOCAL_TO_CLOUD',
     
+    // Popup to content script
+    GET_X_DESIGN: 'GET_X_DESIGN',
+
     // Background to content script
     SETTINGS_UPDATED: 'SETTINGS_UPDATED',
     BLOCKED_COUNTRIES_UPDATED: 'BLOCKED_COUNTRIES_UPDATED',
@@ -236,6 +260,8 @@ export const DEFAULT_SETTINGS = {
     hideRelatedPosts: false,  // Collapse replies and quotes when their source is known to match a filter, including highlighted sources.
     // Region keys are opt-in country lists. Absent = X label only; [] = no countries selected.
     regionCountrySelections: Object.freeze({}),
+    // Country and region filters match only accounts showing a blue, gold or grey checkmark (#92).
+    locationFiltersVerifiedOnly: false,
     openChangelogOnUpdate: true,  // Open the "What's New"/changelog tab after a major/minor update (issue #24)
     debugMode: false,
     // Read the profile data X already sends with the timeline (bio, account label, follower
@@ -251,6 +277,10 @@ export const DEFAULT_SETTINGS = {
     minPosts: 0,
     minHandleDigits: 0,
     minDisplayNameDigits: 0,
+    // Accounts newer than this many days, by X's join date (#90). Zero keeps it off.
+    maxAccountAgeDays: 0,
+    // 1 filters accounts that still use X's default profile picture (#56).
+    defaultAvatar: 0,
     // NOTE: the community cache is NOT a setting here. It lives in its own storage key
     // (STORAGE_KEYS.CLOUD_CACHE_ENABLED) because the background reads it before settings
     // load. A `cloudCacheEnabled: false` used to sit here, read by nothing, riding along

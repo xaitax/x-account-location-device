@@ -5,7 +5,7 @@
  */
 
 import browserAPI from '../shared/browser-api.js';
-import { MESSAGE_TYPES, CSS_CLASSES, SELECTORS, VERSION, affiliationWasChecked, normalizeAccountId } from '../shared/constants.js';
+import { MESSAGE_TYPES, CSS_CLASSES, SELECTORS, qualifySelector, VERSION, affiliationWasChecked, normalizeAccountId } from '../shared/constants.js';
 
 // Import modules
 import {
@@ -51,12 +51,13 @@ import { FILTER_SOURCES } from '../shared/filter-registry.js';
 import { createLifecycle } from '../shared/lifecycle.js';
 import { createSnapshotTracker } from '../shared/state-sync.js';
 import { createFilterStatisticsReporter } from './filter-statistics.js';
-import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount } from '../shared/account-counts.js';
+import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule } from '../shared/account-counts.js';
 import { areRegionCountrySelectionsEqual } from '../shared/region-membership.js';
 import { createChatBadges } from './chat-badges.js';
 import { captureDisplayName } from './display-name.js';
 import { createProfileClient } from '../shared/profile-client.js';
 import { PROFILE_MESSAGES, DEFAULT_PROFILE_ID } from '../shared/profiles.js';
+import { xDesignOf } from '../shared/x-design.js';
 
 // ============================================
 // STATE
@@ -131,6 +132,10 @@ function fetchUserInfoViaPage(screenName, { fullMetadata = false } = {}) {
             if (result.id === id) {
                 const changed = (profileClient && profileClient.state.generation !== profileGeneration) || readFollowingViewer() !== viewer;
                 finish(changed ? cancelledResponse() : result);
+                // X limits the whole account: pause its other tabs and tell the popup (#87).
+                if (!changed && result.code === 'RATE_LIMITED' && Number.isFinite(result.retryAfter)) {
+                    void sendMessage({ type: MESSAGE_TYPES.REPORT_RATE_LIMIT, payload: { retryAfter: result.retryAfter } });
+                }
             }
         });
         cancelTimer = current.delay(() => finish({
@@ -537,8 +542,9 @@ function setupProfileListener(current) {
         const changedUsers = new Set();
         const hasProfileTextFilters = filterSets.blockedAccounts.size > 0 || filterSets.blockedBioTags.size > 0 ||
             filterSets.blockedPcf.size > 0 || filterSets.blockedLinks.size > 0;
+        // Active rules that read X's timeline data: following, posts and join dates.
         const activeCounts = ACCOUNT_COUNT_FILTERS.filter(rule =>
-            rule.requiresProfile && isAccountCountThreshold(settings[rule.key], rule.max) && settings[rule.key] > 0);
+            rule.profileField && isAccountCountThreshold(settings[rule.key], rule.max) && settings[rule.key] > 0);
         for (const entry of users.slice(0, PROFILE_LIMITS.MAX_BATCH_ENTRIES)) {
             const profile = profilePatchFromWire(entry);
             if (!profile) continue;
@@ -547,12 +553,12 @@ function setupProfileListener(current) {
             chatBadges?.remember([entry]);
             const next = activeCounts.length ? getProfile(entry.u) : null;
             const countChanged = activeCounts.some(rule => {
-                const previousCount = previous?.[rule.profileField];
-                const nextCount = next?.[rule.profileField];
+                const previousCount = measureAccountRule(rule, { profile: previous });
+                const nextCount = measureAccountRule(rule, { profile: next });
                 // A newly known value also clears stale verdicts after LRU eviction.
                 return (!isAccountCountThreshold(previousCount) && isAccountCountThreshold(nextCount)) ||
-                    matchesAccountCount(previousCount, settings[rule.key]) !==
-                    matchesAccountCount(nextCount, settings[rule.key]);
+                    matchesAccountCount(previousCount, settings[rule.key], rule) !==
+                    matchesAccountCount(nextCount, settings[rule.key], rule);
             });
             if ((hasProfileTextFilters && textChanged) || countChanged) changedUsers.add(entry.u.toLowerCase());
         }
@@ -577,6 +583,10 @@ function setupProfileListener(current) {
  */
 function setupBackgroundListener(current) {
     const messageHandler = (message, sender, sendResponse) => {
+        if (message.type === MESSAGE_TYPES.GET_X_DESIGN) {
+            sendResponse({ success: true, design: xDesignOf(document) });
+            return false;
+        }
         if (message.type === PROFILE_MESSAGES.GET_PROFILE_CONTEXT) {
             const respond = () => sendResponse({ success: profileClient !== null,
                 accountId: currentAccountId(), profileId: profileClient?.state.ready
@@ -642,7 +652,7 @@ function setupAuthoritativeInfoListener(current) {
             if (current.disposed) return;
             // The hovercard also carries this account marker. Only X's observed
             // author roots may be reprocessed, never our own account-details UI.
-            document.querySelectorAll(`${SELECTORS.USERNAME}[data-x-screen-name], ${SELECTORS.USER_CELL}[data-x-screen-name]`).forEach(el => {
+            document.querySelectorAll(qualifySelector(`${SELECTORS.USERNAME}, ${SELECTORS.USER_CELL}`, '[data-x-screen-name]')).forEach(el => {
                 if ((el.dataset.xScreenName || '').toLowerCase() !== key) return;
                 const author = el.dataset.xScreenName;
                 const latestInfo = userInfoCache.get(screenName) || info;
@@ -760,7 +770,7 @@ async function handleBackgroundMessage(type, payload, revision) {
             }
             if (isEnabled && (!areRegionCountrySelectionsEqual(prevSettings.regionCountrySelections, settings.regionCountrySelections) ||
                 ['highlightInLists', 'profileEnrichment', 'bioTagsMatchLocation', 'linksMatchLocation',
-                    ...ACCOUNT_COUNT_FILTERS.map(rule => rule.key)]
+                    'locationFiltersVerifiedOnly', ...ACCOUNT_COUNT_FILTERS.map(rule => rule.key)]
                     .some(key => prevSettings[key] !== settings[key]))) {
                 updateBlockedTweets(currentFilters());
             }

@@ -1,7 +1,7 @@
 {
   "name": "x-posed-extension",
-  "version": "4.4.0",
-  "description": "See where X users are located and what devices they use. Country flags & device icons next to every username. Optional geo-blocking.",
+  "version": "5.0.0",
+  "description": "See where X (Twitter) accounts are based with country flags. Block countries, regions and new accounts from your feed.",
   "type": "module",
   "scripts": {
     "dev": "rollup -c -w",
@@ -22,6 +22,13 @@
     "check:regions": "node scripts/check-regions.mjs",
     "check:lists": "node scripts/check-list-highlighting.mjs",
     "check:quick-filters": "node scripts/check-quick-filters.mjs",
+    "check:account-rules": "node scripts/check-account-rules.mjs",
+    "check:tweet-cells": "node scripts/check-tweet-cells.mjs",
+    "check:layout": "node scripts/check-x-layout.mjs",
+    "check:x-design": "node scripts/check-x-design.mjs",
+    "check:rate-limits": "node scripts/check-rate-limits.mjs",
+    "check:welcome": "node scripts/check-welcome.mjs",
+    "check:popup-mode": "node scripts/check-popup-mode.mjs",
     "check:post-card": "node scripts/check-post-card.mjs",
     "check:hover-intent": "node scripts/check-hover-intent.mjs",
     "check:hover-cache": "node scripts/check-hover-cache.mjs",

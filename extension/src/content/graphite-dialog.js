@@ -14,7 +14,7 @@ import { createProfilePicker } from '../shared/profile-picker.js';
 const SOURCES = [
     { key: 'countries', title: 'Countries', label: 'Country', icon: 'globe', hint: 'Countries reported by X.' },
     { key: 'regions', title: 'Regions', label: 'Region', icon: 'map', hint: 'X region labels and optional member countries.' },
-    { key: 'accounts', title: 'Accounts', label: 'Account', icon: 'users', hint: 'Specific accounts by permanent user ID.' },
+    { key: 'accounts', title: 'Accounts', label: 'Account', icon: 'users', hint: 'New accounts, default pictures, activity or specific accounts.' },
     { key: 'tags', title: 'Display name', label: 'Display name', icon: 'tag', hint: 'Words or emoji in display names.' },
     { key: 'bioTags', title: 'Bio text', label: 'Bio text', icon: 'info', hint: 'Words or phrases in profile bios.' },
     { key: 'links', title: 'Domains & URLs', label: 'Link', icon: 'share', hint: 'Whole websites or exact URLs.' },
@@ -23,42 +23,63 @@ const SOURCES = [
     { key: 'languages', title: 'Post languages', label: 'Post language', icon: 'languages', hint: 'The language X detects in a post.' },
     { key: 'allowedUsers', title: 'Always Show', label: 'Account', icon: 'atSign' }
 ].map(view => ({ ...FILTER_SOURCES.find(source => source.kind === view.key), ...view }));
-// This is a presentation label. Keep the source and setting keys stable for backups.
-const COUNT_SOURCE = { key: 'accountCounts', title: 'Activity & names', icon: 'chart', hint: 'Following, total posts and digits in account names.' };
-const FILTERS = [...SOURCES.filter(source => source.key !== 'allowedUsers'), COUNT_SOURCE];
+// Presentation only: keep the source and setting keys stable for backups. Account rules
+// are edited on the Accounts page, so this source only lists their saved rows.
+const COUNT_SOURCE = { key: 'accountCounts', title: 'Account rules', icon: 'users', group: 'accounts' };
+const FILTERS = SOURCES.filter(source => source.key !== 'allowedUsers')
+    .flatMap(source => source.key === 'accounts' ? [COUNT_SOURCE, source] : [source]);
+/** The filter types offered in Add filter and in the saved-filter source menu. */
+const CHOICES = FILTERS.filter(source => !source.group);
+const LOCATION_KINDS = new Set(['countries', 'regions']);
 const countFormat = new Intl.NumberFormat('en-US');
-const COUNT_EDITOR_DETAILS = {
-    minFollowing: {
-        title: 'Following', icon: 'users', hint: 'Accounts they follow',
-        label: 'Following at least',
-        help: 'The number of accounts this account follows, not its followers.',
-        preview: value => `Matches accounts following ${countFormat.format(value)} or more accounts.`
+const days = value => value === 1 ? '1 day' : `${countFormat.format(value)} days`;
+const amount = (value, one, many) => `${countFormat.format(value)} ${value === 1 ? one : many}`;
+/** How each account rule reads, in the order the Accounts page lists them. */
+const ACCOUNT_RULES = {
+    maxAccountAgeDays: {
+        icon: 'calendar', hint: 'Accounts that joined X recently.',
+        input: { before: 'Newer than', after: value => value === 1 ? 'day' : 'days' },
+        summary: value => value === 1 ? 'Matches accounts that joined X in the last 24 hours.'
+            : `Matches accounts that joined X in the last ${days(value)}.`,
+        value: value => `Newer than ${days(value)}`,
+        preset: days
     },
-    minPosts: {
-        title: 'Total posts', icon: 'chart', hint: 'Total posts reported by X',
-        label: 'Total posts at least',
-        help: 'The total post count reported by X, not posts per day.',
-        preview: value => `Matches accounts with ${countFormat.format(value)} or more total posts.`
+    defaultAvatar: {
+        icon: 'userCircle', hint: 'Accounts that still use X’s default profile picture.',
+        summary: () => 'Matches accounts that still use X’s default profile picture.',
+        value: () => 'No picture of their own'
     },
     minHandleDigits: {
-        title: 'Handle digits', icon: 'atSign', hint: 'Numbers in the @handle',
-        label: 'Minimum digits in handle',
-        help: 'Counts digits anywhere in the @handle, not the display name. They do not need to be consecutive.',
-        preview: value => `Matches handles containing ${value} or more digits.`,
-        source: 'handle'
+        icon: 'atSign', hint: 'Handles with many digits, like @name48213.',
+        input: { before: 'At least', after: value => value === 1 ? 'digit' : 'digits' },
+        summary: value => `Matches handles with ${amount(value, 'digit', 'digits')} or more anywhere in the @handle.`
     },
     minDisplayNameDigits: {
-        title: 'Display-name digits', icon: 'tag', hint: 'Numbers in the visible name',
-        label: 'Minimum digits in display name',
-        help: 'Counts digits anywhere in the display name, including styled digits. The @handle is counted separately.',
-        preview: value => `Matches display names containing ${value} or more digits.`,
-        source: 'display name'
+        icon: 'tag', hint: 'Display names with many digits. The @handle counts separately.',
+        input: { before: 'At least', after: value => value === 1 ? 'digit' : 'digits' },
+        summary: value => `Matches display names with ${amount(value, 'digit', 'digits')} or more.`
+    },
+    minFollowing: {
+        icon: 'users', hint: 'Accounts that follow a very large number of others, not their followers.',
+        input: { before: 'At least', after: value => value === 1 ? 'account followed' : 'accounts followed' },
+        summary: value => `Matches accounts following ${amount(value, 'account', 'accounts')} or more.`
+    },
+    minPosts: {
+        icon: 'chart', hint: 'Accounts with a very high total post count.',
+        input: { before: 'At least', after: value => value === 1 ? 'post' : 'posts' },
+        summary: value => `Matches accounts with ${amount(value, 'post', 'posts')} or more in total.`
     }
 };
-const COUNT_EDITOR_GROUPS = [
-    { key: 'activity', title: 'Activity', rules: ['minFollowing', 'minPosts'] },
-    { key: 'names', title: 'Name patterns', rules: ['minHandleDigits', 'minDisplayNameDigits'] }
-];
+/** How a saved rule reads: "5,000 or more", or "Newer than 30 days". */
+const countValueText = (key, value) => ACCOUNT_RULES[key].value?.(value) ?? `${countFormat.format(value)} or more`;
+
+/** A typed rule number: plain digits or groups like 5,000, within the rule's range. */
+function parseRuleNumber(raw, metric) {
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)) return undefined;
+    const value = Number(text.replaceAll(',', ''));
+    return isAccountCountThreshold(value, metric.max) && value > 0 ? value : undefined;
+}
 const CATALOGS = {
     countries: COUNTRY_LIST.map(value => ({ value, label: formatCountryName(value) })),
     regions: REGION_LIST.map(region => ({ value: region.key, label: region.name })),
@@ -148,7 +169,7 @@ function createBlockingSurface(config, container = null) {
     const drafts = Object.create(null);
     const expandedRegions = new Set();
     const regionQueries = Object.create(null);
-    const view = { tab: 'add', editor: null, query: '', source: 'all', catalogQuery: '', selectedOnly: false, userQuery: '', linkMode: 'auto', clearKind: null, countMetric: ACCOUNT_COUNT_FILTERS[0].key };
+    const view = { tab: 'add', editor: null, query: '', source: 'all', catalogQuery: '', selectedOnly: false, userQuery: '', linkMode: 'auto', clearKind: null };
 
     const overlay = embedded ? null : el('div', `${CSS_CLASSES.MODAL_OVERLAY} xp-graphite-overlay`);
     const modal = createElement('div', {
@@ -330,7 +351,9 @@ function createBlockingSurface(config, container = null) {
 
     function navigate(tab, editor = null) {
         if (closed || !['add', 'saved', 'allowed', 'behavior'].includes(tab)) return;
-        if (editor && !FILTERS.some(source => source.key === editor)) return;
+        // Account rules used to have their own editor; older links open the Accounts page.
+        if (editor === COUNT_SOURCE.key) editor = COUNT_SOURCE.group;
+        if (editor && !CHOICES.some(source => source.key === editor)) return;
         deferredFocusId = '';
         const previousEditor = view.editor;
         view.tab = tab;
@@ -341,15 +364,14 @@ function createBlockingSurface(config, container = null) {
         render(false);
         body.scrollTop = 0;
         const previousSource = tab === 'add' && !editor && previousEditor ? findById(`x-g-source-${previousEditor}`) : null;
-        const target = previousSource || body.querySelector('.xp-g-count-selector input:checked') ||
-            body.querySelector('input, select, .xp-g-source, #x-g-editor-title') || body;
+        const target = previousSource || body.querySelector('input, select, .xp-g-source, #x-g-editor-title') || body;
         if (!embedded || modal.getClientRects().length) target.focus({ preventScroll: true });
     }
 
     function sourceLabel(kind, value) {
         if (kind === COUNT_SOURCE.key) {
             const metric = ACCOUNT_COUNT_FILTERS.find(item => item.key === value);
-            return `${metric.label}: ${countFormat.format(settings[value])} or more`;
+            return `${metric.label}: ${countValueText(value, settings[value])}`;
         }
         if (kind === 'countries') return formatCountryName(value);
         if (kind === 'allowedUsers') return `@${value}`;
@@ -365,12 +387,14 @@ function createBlockingSurface(config, container = null) {
         const content = el('span', `xp-g-value${source.key === 'links' ? ' mono' : ''}`);
         content.append(locationIcon(source.key, value) || glyph(source.icon, 18));
         const text = el('span', '', sourceLabel(source.key, value));
+        const notes = [];
         if (source.key === 'regions') {
             row.classList.add('xp-g-region-saved-row');
             const included = getIncludedRegionCountries(value, settings.regionCountrySelections);
-            text.append(el('small', '', included.length
-                ? `X label + ${included.length} ${included.length === 1 ? 'country' : 'countries'}` : 'X label only'));
+            notes.push(included.length ? `X label + ${included.length} ${included.length === 1 ? 'country' : 'countries'}` : 'X label only');
         }
+        if (LOCATION_KINDS.has(source.key) && settings.locationFiltersVerifiedOnly === true) notes.push('Verified accounts only');
+        if (notes.length) text.append(el('small', '', notes.join(' · ')));
         content.append(text);
         const remove = iconButton(`Remove ${label}: ${sourceLabel(source.key, value)}`, 'close', () => mutate(source.key, 'remove', value));
         remove.id = `x-g-remove-${source.key}-${encodeURIComponent(value)}`;
@@ -401,19 +425,27 @@ function createBlockingSurface(config, container = null) {
         return FILTERS.reduce((total, source) => total + filterValues(source).length, 0);
     }
 
+    /** Saved filters behind one Add filter choice, including the sources it groups. */
+    function choiceTotal(choice) {
+        return FILTERS.filter(source => source === choice || source.group === choice.key)
+            .reduce((total, source) => total + filterValues(source).length, 0);
+    }
+
     function makeCountRow(key) {
         const metric = ACCOUNT_COUNT_FILTERS.find(item => item.key === key);
         const row = el('div', 'xp-g-row xp-g-count-row');
         row.dataset.countKey = key;
         const value = el('span', 'xp-g-value');
-        const text = el('span', '', `${countFormat.format(settings[key])} or more`);
+        const text = el('span', '', countValueText(key, settings[key]));
         if (metric.requiresProfile && settings.profileEnrichment === false) text.append(el('small', '', 'Inactive: profile details disabled'));
-        value.append(glyph(COUNT_SOURCE.icon, 18), text);
+        value.append(glyph(ACCOUNT_RULES[key].icon, 18), text);
         const actions = el('div', 'xp-g-row-actions');
         const edit = button('Edit', () => {
-            view.countMetric = key;
             delete drafts[key];
-            navigate('add', COUNT_SOURCE.key);
+            navigate('add', COUNT_SOURCE.group);
+            const rule = findById(`x-g-rule-${key}`)?.closest('.xp-g-rule');
+            (findById(`x-g-rule-value-${key}`) || findById(`x-g-rule-${key}`))?.focus({ preventScroll: true });
+            rule?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
         }, 'xp-g-button ghost');
         edit.id = `x-g-edit-${key}`;
         edit.setAttribute('aria-label', `Edit ${metric.label.toLowerCase()} filter`);
@@ -455,7 +487,7 @@ function createBlockingSurface(config, container = null) {
         heading.append(headingText, add);
         const toolbar = el('div', 'xp-g-toolbar');
         const sourceFilter = createElement('select', { className: 'xp-g-select', id: 'x-g-source', 'aria-label': 'Filter by source' });
-        for (const [value, titleText] of [['all', 'All sources'], ...FILTERS.map(source => [source.key, source.title])]) {
+        for (const [value, titleText] of [['all', 'All sources'], ...CHOICES.map(source => [source.key, source.title])]) {
             const option = el('option', '', titleText); option.value = value; sourceFilter.append(option);
         }
         sourceFilter.value = view.source;
@@ -465,7 +497,7 @@ function createBlockingSurface(config, container = null) {
         const query = view.query.trim().toLocaleLowerCase();
         let shown = 0;
         for (const source of FILTERS) {
-            if (view.source !== 'all' && view.source !== source.key) continue;
+            if (view.source !== 'all' && view.source !== (source.group ?? source.key)) continue;
             for (const value of filterValues(source).sort((a, b) => sourceLabel(source.key, a).localeCompare(sourceLabel(source.key, b)))) {
                 const rawCount = source.key === COUNT_SOURCE.key ? settings[value] : '';
                 if (query && !`${source.title} ${sourceLabel(source.key, value)} ${value} ${rawCount}`.toLocaleLowerCase().includes(query)) continue;
@@ -484,12 +516,12 @@ function createBlockingSurface(config, container = null) {
         const heading = el('div', 'xp-g-section-heading');
         heading.append(el('h3', '', 'Add a filter'), el('p', '', 'Choose what to match. Use Hide or Highlight above to decide what happens.'));
         const grid = el('div', 'xp-g-source-grid');
-        for (const source of FILTERS) {
+        for (const source of CHOICES) {
             const choice = button('', () => navigate('add', source.key), 'xp-g-source');
             choice.id = `x-g-source-${source.key}`;
             const text = el('div'); text.append(el('strong', '', source.title), el('p', '', source.hint));
             const tail = el('span', 'xp-g-source-tail');
-            const count = filterValues(source).length;
+            const count = choiceTotal(source);
             if (count) {
                 const badge = el('span', 'xp-g-source-count', String(count));
                 badge.setAttribute('aria-label', `${count} saved`);
@@ -521,8 +553,9 @@ function createBlockingSurface(config, container = null) {
         for (const value of sets[kind]) if (!catalog.some(item => item.value === value)) catalog.push({ value, label: sourceLabel(kind, value) });
         const shown = catalog.filter(item => (!view.selectedOnly || sets[kind].has(item.value)) && `${item.label} ${item.value}`.toLocaleLowerCase().includes(query));
         container.append(el('p', 'xp-g-help', kind === 'languages' ? 'Uses the language X detects for the post, not the author’s country. Unknown languages are not filtered.'
-            : kind === 'pcf' ? 'Uses X’s account labels and rendered grey verification badge, not words in a bio.' : 'Select as many countries as you need. Your selection stays saved when you search.'), toolbar,
-        el('p', 'xp-g-catalog-summary', `${sets[kind].size} selected · ${shown.length} shown`));
+            : kind === 'pcf' ? 'Uses X’s account labels and rendered grey verification badge, not words in a bio.' : 'Select as many countries as you need. Your selection stays saved when you search.'));
+        if (LOCATION_KINDS.has(kind)) container.append(...verifiedScopeNote());
+        container.append(toolbar, el('p', 'xp-g-catalog-summary', `${sets[kind].size} selected · ${shown.length} shown`));
         const list = el('div', 'xp-g-list');
         for (const item of shown) {
             const label = el('label', 'xp-g-catalog-row');
@@ -570,8 +603,8 @@ function createBlockingSurface(config, container = null) {
         const summary = [`${sets.regions.size} ${sets.regions.size === 1 ? 'region' : 'regions'} selected`];
         if (includedCountries.size) summary.push(`${includedCountries.size} ${includedCountries.size === 1 ? 'country' : 'countries'} included`);
         summary.push(`${shown.length} shown`);
-        container.append(el('p', 'xp-g-help', 'Select an X region label, or expand a region to choose countries and territories.'), toolbar,
-            el('p', 'xp-g-catalog-summary', summary.join(' · ')));
+        container.append(el('p', 'xp-g-help', 'Select an X region label, or expand a region to choose countries and territories.'),
+            ...verifiedScopeNote(), toolbar, el('p', 'xp-g-catalog-summary', summary.join(' · ')));
         const list = el('div', 'xp-g-region-list');
         for (const item of shown) list.append(renderRegion(item));
         container.append(list);
@@ -728,6 +761,21 @@ function createBlockingSurface(config, container = null) {
         return row;
     }
 
+    /** Countries and Regions say when Behavior limits them to verified accounts (#92). */
+    function verifiedScopeNote() {
+        if (settings.locationFiltersVerifiedOnly !== true) return [];
+        const note = el('p', 'xp-g-scope-note');
+        const icon = glyph('verified', 16);
+        icon.setAttribute('aria-hidden', 'true');
+        const change = button('Change in Behavior', () => {
+            navigate('behavior');
+            findById('x-g-behavior-locationFiltersVerifiedOnly')?.focus({ preventScroll: true });
+        }, 'xp-g-inline-link');
+        change.id = 'x-g-location-scope-change';
+        note.append(icon, el('span', '', 'Only accounts with a checkmark are matched.'), change);
+        return [note];
+    }
+
     function normalizedDraft(kind) {
         const raw = (drafts[kind] || '').trim();
         if (kind === 'links') {
@@ -810,7 +858,7 @@ function createBlockingSurface(config, container = null) {
         container.append(form);
         if (kind !== 'allowedUsers' && sets[kind].size) {
             const existing = el('div', 'xp-g-existing');
-            existing.append(el('h4', '', `Saved ${source.title.toLowerCase()} filters`));
+            existing.append(el('h4', '', accountId ? 'Saved accounts' : `Saved ${source.title.toLowerCase()} filters`));
             for (const value of [...sets[kind]].sort()) existing.append(makeRow(source, value));
             container.append(existing);
         }
@@ -827,137 +875,144 @@ function createBlockingSurface(config, container = null) {
             container.classList.add('xp-g-notice', 'warning');
             container.append(el('p', '', kind === 'allowedUsers'
                 ? `Remove all ${count} saved accounts? Your follow preference and other filters will be kept.`
-                : `Remove all ${count} ${source.title.toLowerCase()} filters? Other filter types will be kept.`));
+                : kind === 'accounts' ? `Remove all ${count} specific accounts? Account rules and other filters will be kept.`
+                    : `Remove all ${count} ${source.title.toLowerCase()} filters? Other filter types will be kept.`));
             const confirm = button('Remove all', () => mutate(kind, 'clear', undefined, () => { view.clearKind = null; }));
             confirm.disabled = busy;
             container.append(confirm, button('Cancel', () => { view.clearKind = null; render(); }, 'xp-g-button ghost'));
         } else {
-            const clear = button(`Clear ${kind === 'allowedUsers' ? 'saved accounts' : source.title.toLowerCase()} (${count})`, () => { view.clearKind = kind; render(); }, 'xp-g-button ghost');
+            const clear = button(`Clear ${kind === 'allowedUsers' ? 'saved accounts' : kind === 'accounts' ? 'specific accounts' : source.title.toLowerCase()} (${count})`, () => { view.clearKind = kind; render(); }, 'xp-g-button ghost');
             clear.disabled = busy;
             container.append(clear);
         }
         return container;
     }
 
-    function renderCountEditor() {
-        const container = el('div', 'xp-g-count-editor');
-        const metric = ACCOUNT_COUNT_FILTERS.find(item => item.key === view.countMetric);
-        const details = COUNT_EDITOR_DETAILS[metric.key];
+    /** The Accounts page: every account rule as its own switch, then specific accounts. */
+    function renderAccounts() {
+        const container = el('div', 'xp-g-accounts');
+        const section = (id, titleText, hintText) => {
+            const result = el('section', 'xp-g-account-section');
+            result.setAttribute('aria-labelledby', id);
+            const heading = el('div', 'xp-g-section-heading');
+            const title = el('h3', '', titleText);
+            title.id = id;
+            heading.append(title, el('p', '', hintText));
+            result.append(heading);
+            return result;
+        };
+        const rules = section('x-g-account-rules-title', 'Account rules', 'Turn on as many as you like. Each rule matches on its own.');
+        const list = el('div', 'xp-g-rule-list');
+        for (const key of Object.keys(ACCOUNT_RULES)) list.append(renderAccountRule(ACCOUNT_COUNT_FILTERS.find(metric => metric.key === key)));
+        rules.append(list, el('p', 'xp-g-help xp-g-rule-note',
+            'Rules use details X already sends, so they make no extra requests. Accounts whose details aren’t known yet are never filtered.'));
+        const specific = section('x-g-specific-accounts-title', 'Specific accounts', 'Filter exact accounts by their permanent User ID.');
+        specific.append(renderTextEditor('accounts'), renderClear('accounts'));
+        container.append(rules, specific);
+        return container;
+    }
+
+    function renderAccountRule(metric) {
+        const { key } = metric;
+        const details = ACCOUNT_RULES[key];
         const busy = pending.has('settings');
-        const selector = el('fieldset', 'xp-g-count-selector');
-        selector.append(el('legend', '', 'Choose a rule to add or edit'));
-        const instructions = el('p', 'xp-g-help', 'Each rule works independently. Select one below, set a minimum, then save.');
-        instructions.id = 'x-g-count-instructions';
-        selector.setAttribute('aria-describedby', instructions.id);
-        const choices = el('div', 'xp-g-count-metrics');
-        for (const group of COUNT_EDITOR_GROUPS) {
-            const section = createElement('div', { className: 'xp-g-count-group', role: 'group', 'aria-labelledby': `x-g-count-group-${group.key}` });
-            const heading = el('h4', '', group.title);
-            heading.id = `x-g-count-group-${group.key}`;
-            section.append(heading);
-            for (const key of group.rules) {
-                const item = COUNT_EDITOR_DETAILS[key];
-                const choice = el('label', 'xp-g-count-choice');
-                const input = createElement('input', {
-                    id: `x-g-count-metric-${key}`, type: 'radio', name: 'x-g-account-rule', value: key,
-                    'aria-labelledby': `x-g-count-title-${key}`, 'aria-describedby': `x-g-count-hint-${key}`
-                });
-                input.checked = key === metric.key;
-                input.addEventListener('change', () => {
-                    if (!input.checked) return;
-                    view.countMetric = key;
-                    render();
-                });
-                const card = el('span', 'xp-g-source xp-g-count-choice-body');
-                const text = el('span', 'xp-g-count-choice-text');
-                const title = el('strong', '', item.title);
-                title.id = `x-g-count-title-${key}`;
-                const hint = el('small', '', item.hint);
-                hint.id = `x-g-count-hint-${key}`;
-                text.append(title, hint);
-                card.append(glyph(item.icon, 20), text);
-                choice.append(input, card);
-                section.append(choice);
+        const saved = isAccountCountThreshold(settings[key], metric.max) && settings[key] > 0 ? settings[key] : 0;
+        const row = el('div', `xp-g-rule${saved ? ' is-on' : ''}`);
+        row.dataset.ruleKey = key;
+        const head = el('div', 'xp-g-rule-head');
+        const text = el('div', 'xp-g-rule-text');
+        const label = el('label', '', metric.label);
+        label.htmlFor = `x-g-rule-${key}`;
+        const hint = el('p', '', saved ? details.summary(saved) : details.hint);
+        hint.id = `x-g-rule-${key}-hint`;
+        text.append(label, hint);
+        const toggle = createElement('input', {
+            id: label.htmlFor, type: 'checkbox', className: 'xp-g-switch', role: 'switch', 'aria-describedby': hint.id
+        });
+        toggle.checked = saved > 0;
+        toggle.disabled = busy;
+        toggle.addEventListener('change', () => {
+            if (!toggle.checked) {
+                // Switching the rule back on during this visit brings back its number.
+                if (!metric.flag) drafts[key] ??= countFormat.format(saved);
+                changeSettings({ [key]: 0 });
+                return;
             }
-            choices.append(section);
+            const typed = parseRuleNumber(drafts[key], metric);
+            delete drafts[key];
+            changeSettings({ [key]: metric.flag ? 1 : typed ?? metric.suggested });
+        });
+        head.append(glyph(details.icon, 20), text, toggle);
+        row.append(head);
+        if (saved && !metric.flag) row.append(renderRuleValue(metric, details, saved, busy));
+        if (saved && metric.requiresProfile && settings.profileEnrichment === false) {
+            const notice = el('p', 'xp-g-notice warning xp-g-rule-notice');
+            const enable = button('Turn on in Behavior', () => {
+                navigate('behavior');
+                findById('x-g-behavior-profileEnrichment')?.focus({ preventScroll: true });
+            }, 'xp-g-inline-link');
+            enable.id = `x-g-rule-enable-profile-${key}`;
+            notice.append(el('span', '', 'Inactive while profile details are off.'), enable);
+            row.append(notice);
         }
-        selector.append(instructions, choices);
-        container.append(selector);
-        const saved = isAccountCountThreshold(settings[metric.key], metric.max) && settings[metric.key] > 0 ? settings[metric.key] : 0;
-        const raw = drafts[metric.key] ?? String(saved || metric.suggested);
-        const parsed = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
-        const valid = isAccountCountThreshold(parsed, metric.max) && parsed > 0;
-        const form = el('form');
-        const presets = createElement('div', { className: 'xp-g-count-presets', role: 'group', 'aria-label': `${metric.label} presets` });
-        for (const threshold of metric.presets) {
-            const preset = button(countFormat.format(threshold), () => { drafts[metric.key] = String(threshold); render(); });
-            preset.id = `x-g-count-preset-${threshold}`;
-            preset.setAttribute('aria-pressed', String(valid && parsed === threshold));
-            preset.disabled = busy;
-            presets.append(preset);
-        }
-        if (metric.presets.length) {
-            form.append(el('p', 'xp-g-help', 'Choose a preset or enter a custom minimum, then save your filter.'), presets);
-        } else {
-            form.append(el('p', 'xp-g-help', `Enter a minimum from 1 to ${metric.max}, then save your filter.`));
-        }
-        const field = el('div', 'xp-g-field');
-        const label = el('label', '', details.label);
-        label.htmlFor = 'x-g-count-input';
-        const input = createElement('input', { id: label.htmlFor, type: 'text', inputmode: 'numeric', className: 'xp-g-input', autocomplete: 'off', 'aria-describedby': 'x-g-count-help x-g-count-validation' });
+        return row;
+    }
+
+    /** The number of an active rule: presets save at once, a typed number with Enter or Save. */
+    function renderRuleValue(metric, details, saved, busy) {
+        const { key } = metric;
+        const form = el('form', 'xp-g-rule-value');
+        const inputId = `x-g-rule-value-${key}`;
+        const raw = drafts[key] ?? countFormat.format(saved);
+        const parsed = parseRuleNumber(raw, metric);
+        const invalid = Boolean(raw.trim()) && parsed === undefined;
+        const changed = parsed !== undefined && parsed !== saved;
+        const line = el('div', 'xp-g-rule-input');
+        const label = el('label', '', details.input.before);
+        label.htmlFor = inputId;
+        const input = createElement('input', {
+            id: inputId, type: 'text', inputmode: 'numeric', className: 'xp-g-input', autocomplete: 'off',
+            'aria-describedby': `${inputId}-error`
+        });
         input.value = raw;
         input.disabled = busy;
-        input.addEventListener('input', event => { drafts[metric.key] = input.value; if (!event.isComposing) render(); });
-        input.addEventListener('compositionend', () => { drafts[metric.key] = input.value; render(); });
-        input.setAttribute('aria-invalid', String(Boolean(raw.trim()) && !valid));
-        field.append(label, input);
-        const help = el('p', 'xp-g-help', details.help);
-        help.id = 'x-g-count-help';
-        const validation = el('p', 'xp-g-notice error', raw.trim() && !valid
-            ? metric.max < Number.MAX_SAFE_INTEGER ? `Enter a whole number from 1 to ${metric.max}.` : 'Enter a positive whole number using digits only.'
-            : '');
-        validation.id = 'x-g-count-validation';
-        form.append(field, help, validation);
-        if (valid) {
-            const preview = el('div', 'xp-g-count-preview');
-            preview.append(glyph(details.icon, 18), el('span', '', details.preview(parsed)));
-            form.append(preview);
+        input.setAttribute('aria-invalid', String(invalid));
+        input.addEventListener('input', event => { drafts[key] = input.value; if (!event.isComposing) render(); });
+        input.addEventListener('compositionend', () => { drafts[key] = input.value; render(); });
+        line.append(label, input, el('span', 'xp-g-rule-unit', details.input.after(parsed ?? saved)));
+        if (changed) {
+            const save = button('Save', () => form.requestSubmit(), 'xp-g-button primary');
+            save.id = `x-g-rule-save-${key}`;
+            save.disabled = busy;
+            line.append(save);
         }
-        if (metric.requiresProfile && settings.profileEnrichment === false) {
-            const notice = el('div', 'xp-g-notice warning');
-            notice.append(el('p', '', 'Profile details are disabled. Following and Total posts filters stay saved but inactive until you enable them in Behavior.'));
-            const behavior = button('Open Behavior', () => navigate('behavior'), 'xp-g-button ghost');
-            behavior.id = 'x-g-count-enable-profile';
-            notice.append(behavior);
-            form.append(notice);
+        form.append(line);
+        if (metric.presets.length) {
+            const presets = createElement('div', { className: 'xp-g-segmented xp-g-rule-presets', role: 'group', 'aria-label': `${metric.label} presets` });
+            for (const value of metric.presets) {
+                const preset = button(details.preset?.(value) ?? countFormat.format(value), () => {
+                    delete drafts[key];
+                    if (value === saved) render(); else changeSettings({ [key]: value });
+                });
+                preset.id = `x-g-rule-preset-${key}-${value}`;
+                preset.setAttribute('aria-pressed', String(!changed && !invalid && saved === value));
+                preset.disabled = busy;
+                presets.append(preset);
+            }
+            form.append(presets);
         }
-        const actions = el('div', 'xp-g-form-actions');
-        const save = button(saved ? 'Save changes' : 'Add filter', () => form.requestSubmit(), 'xp-g-button primary');
-        save.id = 'x-g-count-save';
-        save.disabled = busy || !valid || parsed === saved;
-        actions.append(save);
-        if (saved && parsed === saved) actions.append(el('span', 'xp-g-help', 'Already saved'));
-        form.append(actions);
+        const error = el('p', 'xp-g-notice error', !invalid ? ''
+            : metric.max < Number.MAX_SAFE_INTEGER ? `Enter a whole number from 1 to ${countFormat.format(metric.max)}.` : 'Enter a whole number of 1 or more.');
+        error.id = `${inputId}-error`;
+        form.append(error);
         form.addEventListener('submit', async event => {
             event.preventDefault();
-            if (save.disabled) return;
-            const submitted = drafts[metric.key];
-            const response = await changeSettings({ [metric.key]: parsed });
-            if (response.success && drafts[metric.key] === submitted) { delete drafts[metric.key]; render(); }
+            if (busy || !changed) return;
+            const submitted = drafts[key];
+            const response = await changeSettings({ [key]: parsed });
+            if (response.success && drafts[key] === submitted) { delete drafts[key]; render(); }
         });
-        container.append(form, el('p', 'xp-g-help', metric.requiresProfile
-            ? 'Uses counts X already loads, without extra requests. Unknown counts do not match. Saved rules follow Hide or Highlight and respect Always Show.'
-            : `Uses the visible ${details.source}, even with profile details disabled. No extra requests. Saved rules follow Hide or Highlight and respect Always Show.`));
-        const values = filterValues(COUNT_SOURCE);
-        if (values.length) {
-            const existing = el('section', 'xp-g-existing');
-            existing.append(el('h4', '', 'Saved activity and name filters'));
-            const list = el('div', 'xp-g-list');
-            for (const key of values) list.append(makeCountRow(key));
-            existing.append(list);
-            container.append(existing);
-        }
-        return container;
+        return form;
     }
 
     function renderUsers() {
@@ -1001,6 +1056,9 @@ function createBlockingSurface(config, container = null) {
         filtering.rows.append(settingSwitch('showVpnUsers', 'Filter accounts with location warnings',
             'Follow Hide or Highlight when X marks a location as uncertain. This is not proof of VPN use.',
             { id: 'x-g-behavior-showVpnUsers', defaultValue: true, inverted: true }));
+        filtering.rows.append(settingSwitch('locationFiltersVerifiedOnly', 'Limit location filters to verified accounts',
+            'Country and region filters match only accounts with a blue, gold or grey checkmark. Your other filters still apply to every account.',
+            { id: 'x-g-behavior-locationFiltersVerifiedOnly' }));
 
         const data = group('Data sources', 'x-g-behavior-data');
         data.rows.append(settingSwitch('flagFromDevice', 'Use device country when available',
@@ -1076,10 +1134,9 @@ function createBlockingSurface(config, container = null) {
             trail.append(parent, current);
             breadcrumb.append(trail);
             fragment.append(breadcrumb);
-            if (view.editor === COUNT_SOURCE.key) fragment.append(renderCountEditor());
-            else if (CATALOGS[view.editor]) fragment.append(renderCatalog(view.editor));
-            else fragment.append(renderTextEditor(view.editor));
-            if (view.editor !== COUNT_SOURCE.key) fragment.append(renderClear(view.editor));
+            if (view.editor === COUNT_SOURCE.group) fragment.append(renderAccounts());
+            else if (CATALOGS[view.editor]) fragment.append(renderCatalog(view.editor), renderClear(view.editor));
+            else fragment.append(renderTextEditor(view.editor), renderClear(view.editor));
         } else fragment.append(view.tab === 'add' ? renderChooser() : view.tab === 'saved' ? renderLibrary() : view.tab === 'allowed' ? renderUsers() : renderBehavior());
         body.replaceChildren(fragment);
         body.scrollTop = preserveFocus ? scrollTop : 0;
@@ -1100,8 +1157,7 @@ function createBlockingSurface(config, container = null) {
                 body.focus({ preventScroll: true });
             }
         }
-        status.textContent = view.editor === COUNT_SOURCE.key && statusText === 'Changes save automatically'
-            ? 'Rules change only when saved' : statusText;
+        status.textContent = statusText;
         status.classList.toggle('error', statusError);
     }
 

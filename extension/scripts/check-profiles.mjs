@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { rollup } from 'rollup';
 import { parseAst } from 'rollup/parseAst';
@@ -92,7 +93,9 @@ await check('Profile edits affect their captured setup only, including Always Sh
     const ctx = { accountId: A, profileId: work };
     await env.store.updateFilter(ctx, source('blockedCountries'), { action: 'add', value: 'Japan' });
     await env.store.updateFilter(ctx, source('allowedUsers'), { action: 'add', value: '@ALICE' });
-    await env.store.updateSettings(ctx, { alwaysShowFollowing: true, minHandleDigits: 5 });
+    await env.store.updateSettings(ctx, { alwaysShowFollowing: true, minHandleDigits: 5, locationFiltersVerifiedOnly: true });
+    assert.equal(env.store.snapshot(ctx).settings.locationFiltersVerifiedOnly, true, 'Verified-only location filtering is per setup (#92)');
+    assert.equal(env.store.snapshot({ accountId: null, profileId: 'default' }).settings.locationFiltersVerifiedOnly, false);
     assert.deepEqual(env.store.snapshot(ctx).filters.blockedCountries, ['japan']);
     assert.deepEqual(env.store.snapshot(ctx).filters.allowedUsers, ['alice']);
     assert.equal(env.store.snapshot(ctx).settings.alwaysShowFollowing, true);
@@ -170,6 +173,9 @@ await check('Names, immutable IDs and malformed rules are validated before write
     assert.throws(() => env.store.updateFilter({ accountId: A, profileId: 'default' }, source('blockedCountries'), { action: 'set', values: null }),
         'Malformed null lists must not silently clear existing rules');
     assert.throws(() => env.store.updateSettings({ accountId: A, profileId: 'default' }, { minHandleDigits: 16 }));
+    assert.throws(() => env.store.updateSettings({ accountId: A, profileId: 'default' }, { locationFiltersVerifiedOnly: 'yes' }));
+    assert.throws(() => prepareBackupImport({ settings: { locationFiltersVerifiedOnly: 1 } }));
+    assert.equal(prepareBackupImport({ settings: { locationFiltersVerifiedOnly: true } }).settings.locationFiltersVerifiedOnly, true);
     assert.equal(env.writes.length, count);
 });
 
@@ -209,6 +215,74 @@ await check('Legacy partial backups merge only supplied fields into the selected
     assert.deepEqual(env.store.snapshot(ctx).filters.blockedCountries, ['japan']);
     assert.equal(env.store.snapshot(ctx).settings.minPosts, 999);
     assert.equal(env.store.snapshot({ accountId: null, profileId: 'default' }).settings.minPosts, 50000);
+});
+
+// Lists saved before profiles (4.3 and earlier) had no size limit. The limits only stop growth.
+const numbered = (count, prefix, width = 0) => Array.from({ length: count }, (_, i) => `${prefix}${i}`.padEnd(width, 'x'));
+const DEFAULT_CONTEXT = { accountId: A, profileId: DEFAULT_PROFILE_ID };
+
+await check('Lists saved before profiles keep every entry above 10,000 across a restart; they can shrink but not grow', async () => {
+    const env = environment();
+    env.legacyFilters.blockedTags = numbered(10005, 'tag');
+    await env.store.load();
+    const store = env.reload(); await store.load();
+    const tags = source('blockedTags');
+    const kept = store.snapshot(DEFAULT_CONTEXT).filters.blockedTags;
+    assert.equal(kept.length, 10005);
+    assert.ok(kept.includes('tag10004'), 'Entries past the limit are kept, not cut off');
+    await store.updateFilter(DEFAULT_CONTEXT, tags, { action: 'remove', value: 'tag0' });
+    await store.updateSettings(DEFAULT_CONTEXT, { minPosts: 42 });
+    await store.updateFilter(DEFAULT_CONTEXT, source('blockedCountries'), { action: 'add', value: 'Japan' });
+    const before = store.export();
+    assert.equal(before.profiles[0].filters.blockedTags.length, 10004);
+    await assert.rejects(store.updateFilter(DEFAULT_CONTEXT, tags, { action: 'add', value: 'fresh' }), /10,000/);
+    await assert.rejects(store.updateFilter(DEFAULT_CONTEXT, tags,
+        { action: 'set', values: [...before.profiles[0].filters.blockedTags, 'fresh'] }), /10,000/);
+    assert.deepEqual(store.export(), before, 'A refused addition changes nothing');
+});
+
+await check('A list can be filled to exactly 10,000 entries; the next one is refused and nothing changes', async () => {
+    const env = environment(); await env.store.load();
+    const tags = source('blockedTags');
+    await env.store.updateFilter(DEFAULT_CONTEXT, tags, { action: 'set', values: numbered(9999, 'tag') });
+    await env.store.updateFilter(DEFAULT_CONTEXT, tags, { action: 'add', value: 'last' });
+    const before = env.store.export();
+    assert.equal(before.profiles[0].filters.blockedTags.length, 10000);
+    await assert.rejects(env.store.updateFilter(DEFAULT_CONTEXT, tags, { action: 'add', value: 'one too many' }), /10,000/);
+    assert.deepEqual(env.store.export(), before);
+});
+
+await check('A saved record above 4 MiB still loads after a restart, accepts edits that add nothing, and cannot grow', async () => {
+    const env = environment();
+    env.legacyFilters.blockedTags = numbered(9000, 't', 250);
+    env.legacyFilters.blockedBioTags = numbered(9000, 'b', 250);
+    await env.store.load();
+    const store = env.reload(); await store.load();
+    // Twice, so one of the two flips writes the longer `false` and the record grows by a byte.
+    await store.toggleSetting(DEFAULT_CONTEXT, 'hideRelatedPosts');
+    await store.toggleSetting(DEFAULT_CONTEXT, 'hideRelatedPosts');
+    await store.updateFilter(DEFAULT_CONTEXT, source('blockedTags'), { action: 'remove', value: 't0'.padEnd(250, 'x') });
+    const before = store.export();
+    assert.equal(before.profiles[0].filters.blockedTags.length, 8999);
+    assert.equal(before.profiles[0].filters.blockedBioTags.length, 9000);
+    await assert.rejects(store.updateFilter(DEFAULT_CONTEXT, source('blockedTags'), { action: 'add', value: 'fresh' }), /too large/);
+    assert.deepEqual(store.export(), before);
+    const fresh = environment(); await fresh.store.load();
+    const empty = fresh.store.export();
+    await assert.rejects(async () => fresh.store.restore(prepareBackupImport({ profiles: before }).profiles), /too large/);
+    assert.deepEqual(fresh.store.export(), empty, 'A backup cannot push a fresh install past the size limit');
+});
+
+await check('Backups bring long lists whole: a current export and a 4.3 backup both restore 10,005 entries', async () => {
+    const source43 = environment(); await source43.store.load();
+    const exported = source43.store.export();
+    exported.profiles[0].filters.blockedTags = numbered(10005, 'tag');
+    const restored = environment(); await restored.store.load();
+    await restored.store.restore(prepareBackupImport({ profiles: exported }).profiles);
+    assert.equal(restored.store.export().profiles[0].filters.blockedTags.length, 10005);
+    const legacy = environment(); await legacy.store.load();
+    await legacy.store.importProfile(DEFAULT_CONTEXT, { filters: { blockedTags: numbered(10005, 'tag') } });
+    assert.equal(legacy.store.export().profiles[0].filters.blockedTags.length, 10005);
 });
 
 await check('The production message router tags scoped replies, isolates edits and requests page-session authentication', async () => {
@@ -309,6 +383,14 @@ await check('The actual worker returns complete snapshots for scoped settings an
     assert.deepEqual([...other.snapshot.filters.blockedCountries], []);
 });
 
+await check('The actual worker starts and keeps every entry when a list saved before profiles holds more than 10,000', async () => {
+    const h = workerHarness({ [STORAGE_KEYS.BLOCKED_TAGS]: numbered(10005, 'tag') });
+    const response = await h.request(MESSAGE_TYPES.GET_SETTINGS, {}, 'default');
+    assert.equal(response.success, true);
+    assert.equal(response.snapshot.filters.blockedTags.length, 10005);
+    assert.ok(response.snapshot.filters.blockedTags.includes('tag10004'));
+});
+
 await check('The actual worker retains global revision ordering across a background restart', async () => {
     const h = workerHarness();
     const first = await h.request(MESSAGE_TYPES.SET_SETTINGS, { showFlags: false });
@@ -339,7 +421,10 @@ await check('The actual worker recovers stale deleted-profile reads and rejects 
 });
 
 await check('Options export and import round trip every named profile, every rule category and account selections', async () => {
-    const original = workerHarness();
+    // A cached account as the previous session saved it, with its join date (#90).
+    const joined = Date.UTC(2020, 4, 17, 8, 30) / 1000;
+    const original = workerHarness({ [STORAGE_KEYS.CACHE]: { joinedexample: { expiry: Date.now() + 86400000, value: {
+        location: 'Japan', device: 'Japan App Store', locationAccurate: true, fromCloud: true, timestamp: Date.now() - 3600000, c: joined } } } });
     const rules = { countries: 'Japan', regions: 'South Asia', accounts: B, tags: 'Security', bioTags: 'Research',
         links: 'example.com', pcf: 'Government', languages: 'en', affiliations: 'ExampleOrg', allowedUsers: 'Reader' };
     for (const [accountId, name] of [[A, 'Research'], [B, 'Personal']]) {
@@ -352,7 +437,12 @@ await check('Options export and import round trip every named profile, every rul
         const settings = Object.fromEntries(PROFILE_SETTING_KEYS.filter(key => typeof DEFAULT_SETTINGS[key] === 'boolean')
             .map(key => [key, accountId === A ? !DEFAULT_SETTINGS[key] : DEFAULT_SETTINGS[key]]));
         Object.assign(settings, { minFollowing: accountId === A ? 12 : 34, minPosts: accountId === A ? 56 : 78,
-            minHandleDigits: 3, minDisplayNameDigits: 2, regionCountrySelections: { 'south asia': ['india'] } });
+            minHandleDigits: 3, minDisplayNameDigits: 2, maxAccountAgeDays: accountId === A ? 45 : 365,
+            defaultAvatar: accountId === A ? 1 : 0, regionCountrySelections: { 'south asia': ['india'] } });
+        if (accountId === A) {
+            const unchanged = PROFILE_SETTING_KEYS.filter(key => !Object.hasOwn(settings, key) || isDeepStrictEqual(settings[key], DEFAULT_SETTINGS[key]));
+            assert.deepEqual(unchanged, [], 'Research changes every per-profile setting, so a dropped one cannot hide behind its default');
+        }
         assert.equal((await original.request(MESSAGE_TYPES.SET_SETTINGS, settings, created.profileId, accountId)).success, true);
     }
     await original.request(MESSAGE_TYPES.SET_SETTINGS, { showFlags: false });
@@ -386,6 +476,8 @@ await check('Options export and import round trip every named profile, every rul
     assert.equal(backup.profiles.profiles.length, 3);
     assert.equal(backup.profiles.accounts[A], exporter.state.profileId);
     assert.equal(backup.settings.showFlags, false);
+    assert.equal(backup.cache.find(entry => entry.screenName === 'joinedexample')?.meta?.createdAt, new Date(joined * 1000).toISOString(),
+        'Cached accounts keep their join date in the backup');
     assert.ok(!text.includes('authorization') && !text.includes('x-csrf-token'));
 
     const restored = workerHarness();
@@ -401,6 +493,7 @@ await check('Options export and import round trip every named profile, every rul
     assert.equal(importer.state.ready, true);
     assert.equal(importer.state.profileId, backup.profiles.accounts[A], 'The Options reload recovers when its pinned profile was removed by the backup');
     assert.equal((await restored.request(MESSAGE_TYPES.GET_SETTINGS)).data.showFlags, false);
+    assert.equal(restored.memory[STORAGE_KEYS.CACHE]?.joinedexample?.value?.c, joined, 'and the restored copy saves it again');
     const revisions = [...Object.keys(backup.profiles)].filter(key => /revision/i.test(key));
     assert.deepEqual(revisions, [], 'Internal ordering counters are not portable account configuration');
     const legacyExpected = structuredClone(expected);

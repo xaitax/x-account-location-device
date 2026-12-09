@@ -12,12 +12,13 @@ import { DEFAULT_SETTINGS, MESSAGE_TYPES, STORAGE_KEYS, COUNTRY_LIST, REGION_NAM
 import { FILTER_SOURCES } from '../src/shared/filter-registry.js';
 import { prepareBackupImport } from '../src/shared/backup.js';
 import { matchingBlockedRegions } from '../src/shared/region-membership.js';
-import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount } from '../src/shared/account-counts.js';
+import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule } from '../src/shared/account-counts.js';
 import { PROFILE_LIMITS, projectProfileUser, profilePatchFromWire, mergeProjectedProfile } from '../src/shared/profile-data.js';
 import { setProfile, getProfile, clearProfiles } from '../src/content/profile-cache.js';
 import { formatCountryName, getDeviceCountry } from '../src/shared/utils.js';
 import { normalizePostRelation, projectPostRelation, collectPostRelations } from '../src/shared/post-relations.js';
 import { configurePostRelations, mergePostRelationsBatch, getPostRelation, rememberPostRelation, clearPostRelations } from '../src/content/post-relations-cache.js';
+import { getAccountVerification } from '../src/shared/account-verification.js';
 
 function productionDeclarations(path, names) {
     const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -89,11 +90,13 @@ function environment() {
         hasBlockedTag: (name, tags) => !!name && [...(tags || [])].some(tag => name.toLowerCase().includes(tag.toLowerCase())),
         hasBlockedBio: () => false, hasBlockedLink: () => false,
         hasBlockedAccountLabel: () => false, hasBlockedAffiliation: () => false,
+        hasVerifiedBadge: element => element.verified === true, getAccountVerification,
         resolveAccountCountReasons: () => [], displayNameCounts: new WeakMap(),
         countDisplayNameDigits: value => (value.match(/\d/g) || []).length,
         CSS_CLASSES: { TWEET_BLOCKED: 'x-tweet-blocked' },
         isFocalTweet: value => value?.focal === true,
-        syncQuotePlaceholder: () => {}, releaseQuoteCard: () => {}, filterStatisticsReporter: null
+        syncQuotePlaceholder: () => {}, releaseQuoteCard: () => {}, filterStatisticsReporter: null,
+        tweetCells: { sync() {} }
     });
     vm.runInContext(`${observerSource}\nObject.assign(globalThis, {observedAccountId, resolveAuthorBlockState, applyBlockState, knownPostVerdict});`, context);
     return { context, location, following, profiles, info };
@@ -107,9 +110,9 @@ function filters(settings = {}, extra = {}) {
         allowedUsers: new Set(), ...extra };
 }
 
-function node({ country = '', quote = false, focal = false, name = 'Account Name' } = {}) {
+function node({ country = '', quote = false, focal = false, name = 'Account Name', verified = false } = {}) {
     const classes = new Set();
-    return { quote, focal, name, dataset: { xCountry: country }, classList: {
+    return { quote, focal, name, verified, dataset: { xCountry: country }, classList: {
         contains: value => classes.has(value),
         toggle: (value, enabled) => enabled ? classes.add(value) : classes.delete(value)
     } };
@@ -328,6 +331,39 @@ await check('Saved-filter totals include account rules once and exclude Always S
     assert.equal(context.filterTotal(), 3);
 });
 
+await check('Add filter lists account rules under Accounts, counted with specific accounts', () => {
+    const sets = Object.fromEntries(FILTER_SOURCES.map(source => [source.kind, new Set()]));
+    sets.accounts = new Set([ACCOUNT_ID]);
+    sets.countries.add('belgium');
+    const settings = { ...DEFAULT_SETTINGS, maxAccountAgeDays: 30, defaultAvatar: 1 };
+    const context = vm.createContext({ FILTER_SOURCES, ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, sets, settings });
+    const source = ['SOURCES', 'COUNT_SOURCE', 'FILTERS', 'CHOICES', 'filterValues', 'filterTotal', 'choiceTotal']
+        .map(name => nestedProductionDeclaration('../src/content/graphite-dialog.js', name)).join('\n');
+    vm.runInContext(`${source}\nObject.assign(globalThis, { CHOICES, choiceTotal, filterTotal });`, context);
+    const choice = key => context.CHOICES.find(item => item.key === key);
+    assert.equal(choice('accountCounts'), undefined, 'Account rules have no separate card or source menu entry');
+    assert.equal(context.choiceTotal(choice('accounts')), 3, 'One specific account and two active rules');
+    assert.equal(context.choiceTotal(choice('countries')), 1);
+    assert.equal(context.filterTotal(), 4, 'Each saved filter still counts once');
+    settings.defaultAvatar = 0;
+    assert.equal(context.choiceTotal(choice('accounts')), 2, 'A rule that is off is not counted');
+});
+
+await check('Typed account-rule numbers accept digits or 5,000-style groups within each rule’s range', () => {
+    const context = vm.createContext({ isAccountCountThreshold });
+    vm.runInContext(`${nestedProductionDeclaration('../src/content/graphite-dialog.js', 'parseRuleNumber')}\nglobalThis.parseRuleNumber = parseRuleNumber;`, context);
+    const rule = key => ACCOUNT_COUNT_FILTERS.find(item => item.key === key);
+    assert.equal(context.parseRuleNumber('30', rule('maxAccountAgeDays')), 30);
+    assert.equal(context.parseRuleNumber(' 7300 ', rule('maxAccountAgeDays')), 7300);
+    assert.equal(context.parseRuleNumber('5,000', rule('minFollowing')), 5000);
+    assert.equal(context.parseRuleNumber('1,234,567', rule('minFollowing')), 1234567);
+    assert.equal(context.parseRuleNumber('007', rule('minHandleDigits')), 7);
+    for (const invalid of ['', '0', '7301', '-5', '3.5', '1e3', '5 000', '50,00', ',500', '5,000,', 'abc', '٣٠', null, undefined, 30]) {
+        assert.equal(context.parseRuleNumber(invalid, rule('maxAccountAgeDays')), undefined, String(invalid));
+    }
+    assert.equal(context.parseRuleNumber('16', rule('minHandleDigits')), undefined, 'Handles have at most 15 characters');
+});
+
 await check('Immutable ID matching follows renamed handles and ignores names or reused old handles', () => {
     const e = environment(), f = filters({}, { blockedAccounts: new Set([ACCOUNT_ID]) });
     for (const handle of ['cmwdotme', 'CmWdotme', 'renamed_account']) {
@@ -396,7 +432,7 @@ await check('Production profile listener rederives account-only filters and sync
         settingsLoaded: true, isEnabled: true, isCleanedUp: false, settings: f.settings, filterSets: f,
         chatBadges: { remember: users => chatIdentities.push(...users) },
         PROFILE_LIMITS, profilePatchFromWire, setProfile, getProfile, clearProfiles,
-        ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount,
+        ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule,
         hovercard: { syncFilters: () => { controlSyncs++; } },
         currentFilters: () => f, updateBlockedTweets: (_filters, names) => passes.push([...names]),
         window: {}, syncEnrichmentSetting() {}, debug() {}, sendMessage() { assert.fail('Passive identity must not request account data'); }
@@ -419,6 +455,61 @@ await check('Production profile listener rederives account-only filters and sync
     relay([{ u: 'alice', i: ACCOUNT_ID }]);
     assert.equal(getProfile('alice').userId, OTHER_ID, 'Disposed content sessions do not resurrect stale identity');
     assert.equal(controlSyncs, 3);
+    clearProfiles();
+});
+
+await check('A join date in X’s timeline data re-evaluates the account-age rule (#90)', () => {
+    clearProfiles();
+    const listeners = new Map(), passes = [], f = filters({ maxAccountAgeDays: 30 });
+    const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    const context = vm.createContext({
+        settingsLoaded: true, isEnabled: true, isCleanedUp: false, settings: f.settings, filterSets: f,
+        chatBadges: { remember() {} },
+        PROFILE_LIMITS, profilePatchFromWire, setProfile, getProfile, clearProfiles,
+        ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule,
+        hovercard: { syncFilters() {} },
+        currentFilters: () => f, updateBlockedTweets: (_filters, names) => passes.push([...names]),
+        window: {}, syncEnrichmentSetting() {}, debug() {}, sendMessage() { assert.fail('Passive join dates must not request account data'); }
+    });
+    vm.runInContext(`${productionDeclarations('../src/content/content-script.js', ['setupProfileListener'])}\nglobalThis.setupProfileListener = setupProfileListener;`, context);
+    context.setupProfileListener({ listen: (_target, type, handler) => listeners.set(type, handler), add() {} });
+    const relay = users => listeners.get('x-posed-profiles')({ detail: JSON.stringify({ users }) });
+    relay([{ u: 'fresh', c: threeDaysAgo }]);
+    assert.deepEqual(passes, [['fresh']], 'A newly known join date re-evaluates that account');
+    relay([{ u: 'fresh', c: threeDaysAgo }]);
+    assert.deepEqual(passes, [['fresh']], 'The same date again changes nothing');
+    f.settings.maxAccountAgeDays = 0;
+    relay([{ u: 'other', c: threeDaysAgo }]);
+    assert.deepEqual(passes, [['fresh']], 'With the rule off, join dates cost no pass');
+    clearProfiles();
+});
+
+await check('A default picture in X’s timeline data re-evaluates the default-picture rule (#56)', () => {
+    clearProfiles();
+    const listeners = new Map(), passes = [], f = filters({ defaultAvatar: 1 });
+    const context = vm.createContext({
+        settingsLoaded: true, isEnabled: true, isCleanedUp: false, settings: f.settings, filterSets: f,
+        chatBadges: { remember() {} },
+        PROFILE_LIMITS, profilePatchFromWire, setProfile, getProfile, clearProfiles,
+        ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule,
+        hovercard: { syncFilters() {} },
+        currentFilters: () => f, updateBlockedTweets: (_filters, names) => passes.push([...names]),
+        window: {}, syncEnrichmentSetting() {}, debug() {}, sendMessage() { assert.fail('Passive pictures must not request account data'); }
+    });
+    vm.runInContext(`${productionDeclarations('../src/content/content-script.js', ['setupProfileListener'])}\nglobalThis.setupProfileListener = setupProfileListener;`, context);
+    context.setupProfileListener({ listen: (_target, type, handler) => listeners.set(type, handler), add() {} });
+    const relay = users => listeners.get('x-posed-profiles')({ detail: JSON.stringify({ users }) });
+    relay([{ u: 'egg', a: true }]);
+    assert.deepEqual(passes, [['egg']], 'A newly known default picture re-evaluates that account');
+    relay([{ u: 'egg', a: true }]);
+    assert.deepEqual(passes, [['egg']], 'The same picture again changes nothing');
+    relay([{ u: 'egg', a: false }]);
+    assert.deepEqual(passes, [['egg'], ['egg']], 'A new picture of their own clears the match');
+    relay([{ u: 'own', a: false }]);
+    assert.deepEqual(passes, [['egg'], ['egg'], ['own']], 'A first known picture is checked once');
+    f.settings.defaultAvatar = 0;
+    relay([{ u: 'other', a: true }]);
+    assert.equal(passes.length, 3, 'With the rule off, pictures cost no pass');
     clearProfiles();
 });
 
@@ -614,6 +705,54 @@ await check('Historical parents require their own explicit ID, never the current
     assert.deepEqual(Array.from(e.context.knownPostVerdict({ ...parent, author: 'renamed', authorId: ACCOUNT_ID }, f).reasons), ['account'], 'An exact native ID does not require a current handle lookup');
 });
 
+await check('Verified-only location filters match only accounts with a checkmark (#92)', () => {
+    const e = environment(), info = { meta: { restId: OTHER_ID } };
+    const f = filters({ locationFiltersVerifiedOnly: true }, { blockedCountries: new Set(['belgium']), blockedRegions: new Set(['africa']) });
+    const reasons = element => Array.from(apply(e, 'bob', f, { element, info }).state.reasons);
+    assert.equal(DEFAULT_SETTINGS.locationFiltersVerifiedOnly, false, 'Off by default');
+    assert.deepEqual(reasons(node({ country: 'Belgium' })), [], 'No checkmark, no location match');
+    assert.deepEqual(reasons(node({ country: 'Belgium', verified: true })), ['country']);
+    assert.deepEqual(reasons(node({ country: 'Africa' })), []);
+    assert.deepEqual(reasons(node({ country: 'Africa', verified: true })), ['region']);
+    f.blockedAccounts.add(OTHER_ID);
+    assert.deepEqual(reasons(node({ country: 'Belgium' })), ['account'], 'Other filters still cover accounts without a checkmark');
+    f.blockedAccounts.clear();
+    f.settings.locationFiltersVerifiedOnly = false;
+    assert.deepEqual(reasons(node({ country: 'Belgium' })), ['country'], 'Switched off, every account from the country matches');
+});
+
+await check('Replies and quotes of verified-only matches use the parent’s own checkmark (#92)', () => {
+    const e = environment();
+    const f = filters({ locationFiltersVerifiedOnly: true }, { blockedCountries: new Set(['belgium']) });
+    const verdict = record => Array.from(e.context.knownPostVerdict({ id: '123', author: 'alice', ...record }, f).reasons);
+    e.info.set('alice', { location: 'Belgium' });
+    assert.deepEqual(verdict({ verified: false }), [], 'The rendered parent showed no checkmark');
+    assert.deepEqual(verdict({ verified: true }), ['country']);
+    assert.deepEqual(verdict({}), [], 'Nothing known about a checkmark never matches');
+    e.info.set('alice', { location: 'Belgium', meta: { blueVerified: true } });
+    assert.deepEqual(verdict({}), ['country'], 'X’s account data stands in for a parent that was never rendered');
+    assert.deepEqual(verdict({ verified: false }), [], 'What X showed wins over older account data');
+});
+
+await check('Rendered checkmarks stay with their post and never move to another author (#92)', () => {
+    clearPostRelations();
+    const context = configurePostRelations(true);
+    rememberPostRelation({ id: '123', author: 'alice', displayName: 'Alice', verified: true });
+    assert.equal(getPostRelation('123').verified, true);
+    rememberPostRelation({ id: '123', author: 'alice', displayName: 'Alice' });
+    assert.equal(getPostRelation('123').verified, true, 'A sparse observation keeps the known checkmark');
+    rememberPostRelation({ id: '123', author: 'alice', verified: false });
+    assert.equal(getPostRelation('123').verified, false, 'A newer header without a checkmark replaces it');
+    rememberPostRelation({ id: '456', author: 'bob', verified: true });
+    rememberPostRelation({ id: '456', author: 'carol', displayName: 'Carol' });
+    assert.equal(Object.hasOwn(getPostRelation('456'), 'verified'), false, 'A changed author cannot borrow the old checkmark');
+    rememberPostRelation({ id: '789', author: 'dave', verified: 'yes' });
+    assert.equal(Object.hasOwn(getPostRelation('789'), 'verified'), false, 'Only booleans are evidence');
+    mergePostRelationsBatch({ generation: context.generation, posts: [{ id: '999', author: 'eve', verified: true }] });
+    assert.equal(Object.hasOwn(getPostRelation('999'), 'verified'), false, 'Page relays cannot claim a checkmark');
+    clearPostRelations();
+});
+
 await check('Missing or malformed parent account IDs fail open only for account rules', () => {
     const e = environment(), f = filters({}, { blockedAccounts: new Set([ACCOUNT_ID]) });
     e.info.set('alice', { location: 'Belgium', meta: { restId: ACCOUNT_ID } });
@@ -646,6 +785,36 @@ await check('Native post projection preserves only a strict account ID attached 
     assert.equal(records.find(record => record.id === '456').authorId, MAX_ID);
 });
 
+await check('The rebuilt web app names reply and quote parents outside legacy', () => {
+    // Shape recorded from the rebuilt app's TweetDetail (2026-12-08): no
+    // in_reply_to_* in legacy; reply_to_results/quoted_tweet_results carry the parents.
+    const user = (id, screenName) => ({ __typename: 'User', rest_id: id, core: { screen_name: screenName } });
+    const reply = {
+        __typename: 'Tweet', rest_id: '200', legacy: { lang: 'en', conversation_id_str: '100' },
+        core: { user_results: { result: user(ACCOUNT_ID, 'Replier') } },
+        reply_to_results: { __typename: 'Tweet', id: 'VHdlZXQ6MTAw', rest_id: '100' },
+        reply_to_user_results: { rest_id: '42', result: { __typename: 'User', rest_id: '42', core: { screen_name: 'Parent' } } }
+    };
+    const quote = {
+        __typename: 'Tweet', rest_id: '300', legacy: { lang: 'de' },
+        core: { user_results: { result: user('7', 'quoter') } },
+        quoted_tweet_results: { __typename: 'Tweet', rest_id: '250', result: {
+            __typename: 'Tweet', rest_id: '250', legacy: { lang: 'ja' },
+            core: { user_results: { result: user('8', 'Quoted') } }
+        } }
+    };
+    assert.deepEqual(projectPostRelation(reply), {
+        id: '200', author: 'replier', authorId: ACCOUNT_ID, language: 'en', replyToId: '100', replyToAuthor: 'parent'
+    });
+    assert.deepEqual(projectPostRelation(quote), {
+        id: '300', author: 'quoter', authorId: '7', language: 'de', quoteId: '250', quoteAuthor: 'quoted'
+    });
+    const unresolved = { ...quote, quoted_tweet_results: { rest_id: '251' } };
+    assert.equal(projectPostRelation(unresolved).quoteId, '251', 'A quote known only by ID still names its parent');
+    const records = collectPostRelations({ data: { thread: [reply, quote] } });
+    assert.equal(records.find(record => record.id === '250').author, 'quoted', 'Embedded quoted posts are collected');
+});
+
 await check('Optional native parent IDs survive bounded relay/cache merging without DOM handle inference', () => {
     clearPostRelations();
     const context = configurePostRelations(true);
@@ -659,6 +828,14 @@ await check('Optional native parent IDs survive bounded relay/cache merging with
     assert.equal(getPostRelation('123').authorId, ACCOUNT_ID);
     assert.equal(Object.hasOwn(getPostRelation('789'), 'authorId'), false);
     clearPostRelations();
+});
+
+await check('Quick location filters say when only verified accounts are filtered (#92)', () => {
+    const settings = { locationFiltersVerifiedOnly: true };
+    assert.match(quickEnvironment({ settings }).button('location').dataset.xTooltipDescription, /verified accounts matched to Belgium/);
+    const region = quickEnvironment({ info: { location: 'Africa', meta: { restId: ACCOUNT_ID } }, settings }).button('location');
+    assert.match(region.dataset.xTooltipDescription, /verified accounts/);
+    assert.doesNotMatch(quickEnvironment().button('location').dataset.xTooltipDescription, /verified/);
 });
 
 await check('Quick controls read current snapshots without requests and follow general Hide/Highlight in place', () => {

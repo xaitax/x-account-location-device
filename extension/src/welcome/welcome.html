@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" data-x-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Welcome to X-Posed</title>
+    <link rel="icon" href="../icons/icon32.png">
+    <link rel="stylesheet" href="../styles/graphite-theme.css">
+    <link rel="stylesheet" href="../styles/badges.css">
+    <link rel="stylesheet" href="../styles/content.css">
+    <link rel="stylesheet" href="welcome.css">
+</head>
+<body class="guide-body">
+    <div class="guide-shell">
+        <header class="guide-top">
+            <div class="guide-brand">
+                <img src="../icons/icon64.png" width="28" height="28" alt="">
+                <span>X-Posed</span>
+            </div>
+            <ol class="guide-progress" aria-label="Setup progress">
+                <li data-for="badge"><span class="visually-hidden">The badge</span></li>
+                <li data-for="card"><span class="visually-hidden">The account card</span></li>
+                <li data-for="block"><span class="visually-hidden">Block countries</span></li>
+                <li data-for="mode"><span class="visually-hidden">Hide or highlight</span></li>
+                <li data-for="done"><span class="visually-hidden">You're set</span></li>
+            </ol>
+            <button class="guide-skip" id="guide-skip" type="button">Skip</button>
+        </header>
+
+        <main class="guide-main">
+            <section class="guide-step guide-step-split" id="step-badge" data-step="badge" aria-labelledby="h-badge" hidden>
+                <div class="guide-copy">
+                    <p class="guide-kicker">Welcome to X-Posed</p>
+                    <h1 id="h-badge" tabindex="-1">Every name gets a small badge</h1>
+                    <p class="guide-lead">It shows what X knows about where an account is based.</p>
+                    <ul class="guide-legend" id="badge-legend">
+                        <li data-legend="flag"><span class="guide-legend-icon"></span><span>The country X reports for the account</span></li>
+                        <li data-legend="device"><span class="guide-legend-icon"></span><span>How it connects: App Store, Android or web</span></li>
+                        <li data-legend="warning"><span class="guide-legend-icon"></span><span>An amber shield appears when X says the location may be inaccurate</span></li>
+                    </ul>
+                </div>
+                <div class="guide-visual">
+                    <div class="guide-stage" id="sample-badge"></div>
+                    <p class="guide-caption" data-sample-caption></p>
+                </div>
+            </section>
+
+            <section class="guide-step guide-step-card" id="step-card" data-step="card" aria-labelledby="h-card" hidden>
+                <div class="guide-copy">
+                    <p class="guide-kicker">Try it</p>
+                    <h1 id="h-card" tabindex="-1"><span data-hover-word>Hover</span> the badge for the full story</h1>
+                    <p class="guide-lead">Location, connection, account age and more, without leaving your feed.</p>
+                    <button class="guide-text-button" id="open-sample-card" type="button">Show me the card</button>
+                </div>
+                <div class="guide-visual">
+                    <div class="guide-stage guide-stage-card" id="sample-card"></div>
+                    <p class="guide-caption" data-sample-caption></p>
+                </div>
+            </section>
+
+            <section class="guide-step guide-step-wide" id="step-block" data-step="block" aria-labelledby="h-block" hidden>
+                <div class="guide-copy">
+                    <p class="guide-kicker">Clean up your feed</p>
+                    <h1 id="h-block" tabindex="-1">Which countries do you want to block?</h1>
+                    <p class="guide-lead">Tap to block. It saves right away.</p>
+                    <p class="guide-profile" data-profile-note hidden></p>
+                </div>
+                <div class="guide-picker" id="picker"></div>
+            </section>
+
+            <section class="guide-step guide-step-wide" id="step-mode" data-step="mode" aria-labelledby="h-mode" hidden>
+                <div class="guide-copy">
+                    <p class="guide-kicker">Your choice</p>
+                    <h1 id="h-mode" tabindex="-1">Hide those posts, or just mark them?</h1>
+                    <p class="guide-lead">Applies to the countries you blocked. Switch anytime in the popup.</p>
+                    <p class="guide-profile" data-profile-note hidden></p>
+                </div>
+                <fieldset class="guide-modes" id="guide-modes">
+                    <legend class="visually-hidden">Matching posts</legend>
+                    <label class="guide-mode">
+                        <input type="radio" name="guide-mode" value="hide">
+                        <span class="guide-mode-head"><span class="guide-radio" aria-hidden="true"></span>Hide</span>
+                        <span class="guide-timeline" aria-hidden="true">
+                            <span class="guide-row"><i></i><b></b></span>
+                            <span class="guide-row guide-row-gone"><i></i><b></b></span>
+                            <span class="guide-row"><i></i><b></b></span>
+                        </span>
+                        <span class="guide-mode-text">Their posts disappear from your feed.</span>
+                    </label>
+                    <label class="guide-mode">
+                        <input type="radio" name="guide-mode" value="highlight">
+                        <span class="guide-mode-head"><span class="guide-radio" aria-hidden="true"></span>Highlight</span>
+                        <span class="guide-timeline" aria-hidden="true">
+                            <span class="guide-row"><i></i><b></b></span>
+                            <span class="guide-row guide-row-marked"><i></i><b></b></span>
+                            <span class="guide-row"><i></i><b></b></span>
+                        </span>
+                        <span class="guide-mode-text">Posts stay, marked with a gold rail.</span>
+                    </label>
+                </fieldset>
+            </section>
+
+            <section class="guide-step guide-step-done" id="step-done" data-step="done" aria-labelledby="h-done" hidden>
+                <div class="guide-check" aria-hidden="true"></div>
+                <h1 id="h-done" tabindex="-1">You're all set</h1>
+                <p class="guide-chips" id="done-chips"></p>
+                <h2 class="guide-subhead">A few more things it can do</h2>
+                <ul class="guide-features">
+                    <li data-icon="users"><b>Filter profiles</b><span>One setup for work, one for fun. Each X account remembers its pick.</span></li>
+                    <li data-icon="messageCircle"><b>Chat</b><span>Flags in one-to-one chats and message requests.</span></li>
+                    <li data-icon="share"><b>Share cards</b><span>Turn a post and its context into a clean image.</span></li>
+                    <li data-icon="shield"><b>More filters</b><span>Words in names and bios, languages, account types, links.</span></li>
+                </ul>
+                <p class="guide-replay">You can replay this guide anytime from the popup.</p>
+            </section>
+        </main>
+
+        <footer class="guide-nav">
+            <button class="guide-back" id="guide-back" type="button">Back</button>
+            <p class="guide-save" id="guide-save" aria-live="polite"></p>
+            <div class="guide-nav-end">
+                <button class="guide-secondary" id="guide-settings" type="button" hidden>All settings</button>
+                <button class="guide-next" id="guide-next" type="button">Next</button>
+            </div>
+        </footer>
+        <p class="visually-hidden" id="guide-status" aria-live="polite"></p>
+    </div>
+    <script src="welcome.js"></script>
+</body>
+</html>

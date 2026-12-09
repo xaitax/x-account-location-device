@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { parseAst } from 'rollup/parseAst';
 import { CACHE_CONFIG, STORAGE_KEYS, affiliationWasChecked } from '../src/shared/constants.js';
 import { parseAccountResponse } from '../src/shared/account-response.js';
+import { accountAgeDays } from '../src/shared/account-counts.js';
 
 const originalNow = Date.now;
 const originalSetTimeout = globalThis.setTimeout;
@@ -244,7 +245,8 @@ try {
         await cache.save();
         const persisted = stored[STORAGE_KEYS.CACHE].examplename;
         assert.deepEqual(Object.keys(persisted.value).sort(),
-            ['af', 'device', 'fromCloud', 'location', 'locationAccurate', 'timestamp']);
+            ['af', 'c', 'device', 'fromCloud', 'location', 'locationAccurate', 'timestamp']);
+        assert.equal(persisted.value.c, Date.UTC(2011, 9, 12) / 1000, 'The join date is kept in whole seconds');
         assert.equal(JSON.stringify(persisted).includes('verifiedSinceMsec'), false);
         assert.equal(JSON.stringify(persisted).includes('metaTimestamp'), false);
         assert.equal(JSON.stringify(persisted).includes('metaExpiresAt'), false);
@@ -252,7 +254,36 @@ try {
         await reloaded.load();
         assert.equal(reloaded.get('EXAMPLENAME').meta.partial, true);
         assert.equal(reloaded.get('examplename').meta.name, undefined);
+        assert.equal(Date.parse(reloaded.get('examplename').meta.createdAt), Date.UTC(2011, 9, 12), 'It reloads as the same instant');
         assert.equal(reloaded.cache.get('examplename').expiry, persisted.expiry);
+    });
+
+    await check('stored join dates keep the account-age rule working after a restart (#90)', async () => {
+        stored = {};
+        const joined = now - 3 * 86400000 - 1234;
+        const cache = new UserCacheStorage();
+        cache.set('Fresh', partial(now, { meta: { partial: true, restId: '9', affiliateUsername: null, createdAt: new Date(joined).toISOString() } }));
+        cache.set('Unknown', partial(now, { meta: { partial: true, restId: '8' } }));
+        cache.set('Classic', partial(now, { meta: { partial: true, createdAt: 'Tue Jun 02 20:12:29 +0000 2009' } }));
+        await cache.save();
+        const saved = stored[STORAGE_KEYS.CACHE];
+        assert.equal(saved.fresh.value.c, Math.floor(joined / 1000));
+        assert.equal(Object.hasOwn(saved.unknown.value, 'c'), false, 'Unknown join dates are not stored');
+        assert.equal(saved.classic.value.c, Date.UTC(2009, 5, 2, 20, 12, 29) / 1000, 'X’s own date format');
+        saved.classic.value.c = 'not a date';
+        const reloaded = new UserCacheStorage();
+        await reloaded.load();
+        assert.equal(accountAgeDays(reloaded.get('fresh').meta.createdAt, now), 3, 'The rule can judge the account again');
+        assert.equal(reloaded.get('fresh').meta.partial, true, 'Account cards still fetch full details');
+        assert.equal(affiliationWasChecked(reloaded.get('fresh').meta), true);
+        assert.equal(reloaded.get('unknown').meta?.createdAt, undefined);
+        assert.equal(reloaded.get('classic').meta, undefined, 'A damaged date is dropped, and affiliation stays unchecked');
+        for (const invalid of [-5, 1.5, 1e20, Math.floor(now / 1000) + 5 * 86400, Date.UTC(2005, 0, 1) / 1000]) {
+            stored[STORAGE_KEYS.CACHE].classic.value.c = invalid;
+            const again = new UserCacheStorage();
+            await again.load();
+            assert.equal(again.get('classic').meta?.createdAt, undefined, String(invalid));
+        }
     });
 
     await check('re-selecting the same live cache snapshot does not dirty persisted state again', async () => {

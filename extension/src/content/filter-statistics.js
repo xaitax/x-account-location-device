@@ -6,10 +6,10 @@
  */
 import { MESSAGE_TYPES, SELECTORS, canonicalCountry } from '../shared/constants.js';
 import { extractUsername } from '../shared/utils.js';
-import { ownPostId, quotedPostId } from './post-identity.js';
+import { ownPostId, quotedPostId, QUOTE_CARD_SELECTOR } from './post-identity.js';
 import { normalizeStatisticsLocation, normalizeStatisticsDevice, STATISTICS_UNKNOWN } from '../shared/statistics-values.js';
 
-const QUOTE = '[data-testid="quoteTweet"], [role="link"][tabindex="0"]';
+const QUOTE = QUOTE_CARD_SELECTOR;
 const MATCHED = new Set(['hide', 'highlight']);
 const BATCH_SIZE = 100;
 const HOT_CACHE_SIZE = 2000;

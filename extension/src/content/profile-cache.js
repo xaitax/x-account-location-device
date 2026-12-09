@@ -21,6 +21,7 @@
 import { LRUCache } from '../shared/lru-cache.js';
 import { normalizePcfLabel, normalizeAccountId } from '../shared/constants.js';
 import { PROFILE_LIMITS, isProfileUsername, normalizeProfileHosts, normalizeProfileUrls } from '../shared/profile-data.js';
+import { joinTime } from '../shared/account-counts.js';
 
 /** Lowercase username -> bounded primitive profile fields; missing means unknown. */
 const profiles = new LRUCache(PROFILE_LIMITS.MAX_ENTRIES);
@@ -118,6 +119,9 @@ export function setProfile(screenName, data) {
     for (const field of ['followers', 'following', 'tweets', 'media']) {
         if (Object.hasOwn(data, field)) assign(field, toCount(data[field]), false);
     }
+    // The relay sends milliseconds. Like counts, callers compare active rules themselves.
+    if (Object.hasOwn(data, 'createdAt') && typeof data.createdAt === 'number') assign('createdAt', joinTime(data.createdAt), false);
+    if (typeof data.defaultAvatar === 'boolean') assign('defaultAvatar', data.defaultAvatar, false);
     if (changed) profiles.set(key, next);
     return filtersChanged;
 }

@@ -966,6 +966,32 @@ class HovercardController {
         return control;
     }
 
+    /** The setup guide's sample card: the real quick-filter buttons, showing real state, that never save. */
+    _createDemoQuickFilters(handle, info, demoCard) {
+        if (typeof demoCard?.getState !== 'function') return null;
+        return createQuickFilterControl({
+            handle, info, getState: demoCard.getState,
+            sendMessage: () => Promise.resolve({ success: false, error: 'Demo card' }),
+            onChange: () => {
+                if (this.card && this.currentAnchor?.isConnected) positionCard(this.card, this.currentAnchor);
+            }
+        });
+    }
+
+    /** Taps on a demo card's shield or quick filters become hints before their own handlers run. */
+    _guardDemoCard(card) {
+        if (!card || this._demoGuardedCard === card) return;
+        this._demoGuardedCard = card;
+        card.addEventListener('click', event => {
+            if (!this._demo) return;
+            const control = event.target?.closest?.('.x-posed-allowlist-button, .x-posed-quick-filters button');
+            if (!control) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this._demo.onAction?.(control);
+        }, true);
+    }
+
     _disposeQuickFilters() {
         this.quickFilterState?.dispose();
         this.quickFilterState = null;
@@ -977,7 +1003,7 @@ class HovercardController {
      * @param {boolean} [opts.clickToOpen] - open on click instead of hover (issue #38).
      *   Touch devices always use click regardless, since they have no hover at all.
      */
-    attach(badgeEl, { screenName, displayName = '', displayNamePresentation = null, info, getInfo = null, csrfToken = null, clickToOpen = false }) {
+    attach(badgeEl, { screenName, displayName = '', displayNamePresentation = null, info, getInfo = null, csrfToken = null, clickToOpen = false, demo = false, demoCard = null }) {
         if (!badgeEl || badgeEl.dataset.xPosedHovercardAttached === 'true') return;
         badgeEl.dataset.xPosedHovercardAttached = 'true';
         const detailsButton = badgeEl.querySelector('.x-badge-details');
@@ -998,13 +1024,13 @@ class HovercardController {
                 this.card?.classList.contains('x-posed-hovercard-visible');
             if (open && this._clickMode) this.hide();
             else {
-                this.show(badgeEl, { screenName, displayName, displayNamePresentation, info, getInfo, csrfToken, clickToOpen: true });
+                this.show(badgeEl, { screenName, displayName, displayNamePresentation, info, getInfo, csrfToken, clickToOpen: true, demo, demoCard });
                 if (e.detail === 0) this.card?.querySelector('.x-posed-card-close')?.focus({ preventScroll: true });
             }
         });
         if (!useClick) {
             const onEnter = () => {
-                this._scheduleHoverIntent(badgeEl, { screenName, displayName, displayNamePresentation, info, getInfo, csrfToken });
+                this._scheduleHoverIntent(badgeEl, { screenName, displayName, displayNamePresentation, info, getInfo, csrfToken, demo, demoCard });
             };
             const onLeave = () => {
                 this._cancelHoverIntent(badgeEl);
@@ -1106,7 +1132,13 @@ class HovercardController {
             now - cached.checkedAt < this.cacheTtlMs && sameMetadataSnapshot(cached.data, known.info);
     }
 
-    show(anchorEl, { screenName, displayName = '', displayNamePresentation = null, info, getInfo = null, csrfToken = null, clickToOpen = false }) {
+    /**
+     * Open the account card for a badge. `demo` (the setup guide's sample account)
+     * shows the supplied snapshot as-is: no lookup, no expiry, no shared cache entry.
+     * Always Show and the quick filters look as on X, read state from
+     * `demoCard.getState()`, never save, and report taps to `demoCard.onAction`.
+     */
+    show(anchorEl, { screenName, displayName = '', displayNamePresentation = null, info, getInfo = null, csrfToken = null, clickToOpen = false, demo = false, demoCard = null }) {
         this._cancelHoverIntent();
         if (!anchorEl || !anchorEl.isConnected) return;
 
@@ -1128,7 +1160,15 @@ class HovercardController {
         anchorEl.querySelector('.x-badge-details')?.setAttribute('aria-expanded', 'true');
         this.currentScreenName = String(screenName || '').toLowerCase();
         const viewId = ++this.viewId;
+        // The setup guide's sample card shows every control as on X; a guard turns their taps into hints.
+        this._demo = demo ? { onAction: typeof demoCard?.onAction === 'function' ? demoCard.onAction : null } : null;
         this.allowlistState = this._createAllowlistState(this.currentScreenName, viewId);
+        if (demo && this.allowlistState) {
+            // The reader's real Always Show state, read from the guide's own snapshot.
+            const allowed = demoCard?.getState?.()?.allowedUsers;
+            Object.assign(this.allowlistState, { allowed: Array.isArray(allowed) && allowed.includes(this.currentScreenName), pending: false });
+            this._renderAllowlist(this.allowlistState);
+        }
         this.imageState = this._createImageState(this.currentScreenName, viewId);
         // Seed the header from the name already visible on X. Keep this local to
         // the card view so enrichment cannot replace it with a handle or a stale
@@ -1136,11 +1176,13 @@ class HovercardController {
         const headerName = displayName;
         const presentation = resolveDisplayNamePresentation(displayNamePresentation);
         const key = this.currentScreenName;
-        const cached = this.hoverCache.get(key);
-        const known = selectKnownHovercardInfo(this._knownBadgeInfo(info, getInfo), cached);
-        const fresh = this._isFreshKnownInfo(known, cached);
-        this.quickFilterState = this._createQuickFilters(key, known.info, viewId);
-        if (known.complete) {
+        const cached = demo ? null : this.hoverCache.get(key);
+        const known = demo ? { info, complete: true, observedAt: null }
+            : selectKnownHovercardInfo(this._knownBadgeInfo(info, getInfo), cached);
+        const fresh = demo || this._isFreshKnownInfo(known, cached);
+        this.quickFilterState = demo ? this._createDemoQuickFilters(key, known.info, demoCard)
+            : this._createQuickFilters(key, known.info, viewId);
+        if (known.complete && !demo) {
             this.hoverCache.set(key, { data: known.info, fetchedAt: cached?.fetchedAt || Date.now(),
                 checkedAt: sameMetadataSnapshot(cached?.data, known.info) ? cached?.checkedAt : undefined });
         }
@@ -1153,18 +1195,19 @@ class HovercardController {
             allowlistControl: this.allowlistState?.element, allowlistStatus: this.allowlistState?.status, imageControl: this.imageState,
             quickFilterControl: this.quickFilterState, onClose: this._handleClose
         });
+        this._guardDemoCard(this.card);
         this.card.classList.add('x-posed-hovercard-visible');
         this.actionTooltip = createCardTooltip(this.card);
         this.syncFilters();
         positionCard(this.card, anchorEl);
-        if (this.allowlistState) this._loadAllowlist(this.allowlistState);
+        if (this.allowlistState && !demo) this._loadAllowlist(this.allowlistState);
 
         // Keep the original short freshness window, measured from observation
         // rather than copying partial data into another cache. No pre-hover RPC.
         if (!fresh) {
             this._fetchAndUpdate(anchorEl, screenName, csrfToken, known.info, viewId, headerName, presentation, getInfo).catch(() => {});
         }
-        syncBadgeInfo(screenName, known.info, info);
+        if (!demo) syncBadgeInfo(screenName, known.info, info);
 
         // Keep visible if hovering card in hover mode.
         this.card.removeEventListener('mouseenter', this._handleCardEnter);
@@ -1522,7 +1565,8 @@ class HovercardController {
     }
 
     async _loadAllowlist(state) {
-        if (!this._isCurrentAllowlist(state)) return;
+        // Demo cards (the setup guide) never read or write Always Show, guard or not.
+        if (this._demo || !this._isCurrentAllowlist(state)) return;
         state.pending = true;
         state.error = '';
         state.message = '';
@@ -1552,7 +1596,7 @@ class HovercardController {
     }
 
     async _setAllowedUser(state) {
-        if (!this._isCurrentAllowlist(state) || state.pending || state.allowed === null) return;
+        if (this._demo || !this._isCurrentAllowlist(state) || state.pending || state.allowed === null) return;
         const shouldAllow = !state.allowed;
         state.pending = true;
         state.error = '';

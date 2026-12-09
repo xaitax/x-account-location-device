@@ -62,7 +62,16 @@ export function resolveCardAvatar({ anchor, screenName, info, profile } = {}) {
     // Native profile headers/hover previews have different boundaries. Use only
     // compatible API metadata there rather than searching the entire document.
     const scope = cell || quote || article;
+    const ownImage = image => image.closest(SELECTORS.USER_CELL) === cell &&
+        image.closest(SELECTORS.TWEET) === article && (!article || quoteCardOf(image, article) === quote);
     if (scope && owner) {
+        // The rebuilt app labels each avatar image "@handle"; the shape comes from metadata.
+        for (const image of Array.from(scope.querySelectorAll('img[alt^="@"]')).slice(0, 32)) {
+            if (!image.closest('.x-avatar') || image.getAttribute('alt').slice(1).toLowerCase() !== handle ||
+                !ownImage(image) || !visibleImage(image)) continue;
+            const url = normalizeAvatarUrl(image.currentSrc || image.getAttribute('src'));
+            if (url) return { url, shape: metadataShape };
+        }
         for (const container of Array.from(scope.querySelectorAll('[data-testid^="UserAvatar-Container-"]')).slice(0, 32)) {
             const testId = container.getAttribute('data-testid') || '';
             if (testId.slice(AVATAR_PREFIX.length).toLowerCase() !== handle ||

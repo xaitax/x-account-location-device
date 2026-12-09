@@ -107,6 +107,7 @@ export function createQuickFilterControl({
         }
         const pending = pendingFor(currentTargets);
         const verb = state.settings?.highlightBlockedTweets === true ? 'Highlight' : 'Hide';
+        const verifiedOnly = state.settings?.locationFiltersVerifiedOnly === true;
         const savedRegions = Array.isArray(state.blockedRegions) ? state.blockedRegions
             : state.blockedRegions instanceof Set ? [...state.blockedRegions] : [];
         const blockedRegions = new Set(savedRegions.map(canonicalCountry));
@@ -152,8 +153,9 @@ export function createQuickFilterControl({
                     : target.noun === 'account'
                         ? 'Applies to this account, even if its handle changes. Only changes what you see on X.'
                         : target.noun === 'region'
-                            ? 'Matches X’s region label and any countries you’ve included for this region in Blocking.'
-                            : `Applies to all accounts matched to ${target.label}, not just this one.`;
+                            ? 'Matches X’s region label and any countries you’ve included for this region in Blocking.' +
+                                (verifiedOnly ? ' Only verified accounts are filtered.' : '')
+                            : `Applies to all ${verifiedOnly ? 'verified ' : ''}accounts matched to ${target.label}, not just this one.`;
             if (covered) {
                 control.button.dataset.xTooltipHeading = regions.length === 1
                     ? `Included through ${regionNames}` : 'Included through regions';

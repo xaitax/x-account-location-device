@@ -3,7 +3,7 @@ import { FILTER_SOURCES } from '../shared/filter-registry.js';
 import { normalizeAccountId, canonicalCountry } from '../shared/constants.js';
 import {
     DEFAULT_PROFILE_ID, PROFILE_STORAGE_KEY, PROFILE_LIMITS, isProfileId, profileName,
-    profileSettings, profileFilters, normalizeProfileRule, normalizeProfilesBackup
+    profileSettings, profileFilters, normalizeProfileRule, normalizeProfilesBackup, checkProfileGrowth
 } from '../shared/profiles.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -45,7 +45,7 @@ export class ProfileStore {
         try { await this.loading; } finally { this.loading = null; }
     }
 
-    async commit(change) {
+    async commit(change, { lists = true } = {}) {
         await this.load();
         const operation = this.queue.then(async () => {
             const next = clone(this.state);
@@ -54,6 +54,7 @@ export class ProfileStore {
             if (this.state.revision >= Number.MAX_SAFE_INTEGER) throw new RangeError('Profile revision limit reached.');
             next.revision = this.state.revision + 1;
             normalizeProfilesBackup(next);
+            checkProfileGrowth(this.state, next, { lists });
             await this.storage.set({ [PROFILE_STORAGE_KEY]: next });
             this.state = next;
             return true;
@@ -208,7 +209,7 @@ export class ProfileStore {
             if (!profile) throw new Error('This profile no longer exists.');
             profile.settings = { ...profile.settings, ...patch };
             profile.filters = { ...profile.filters, ...lists };
-        });
+        }, { lists: false });
     }
 
     restore(value) {
@@ -216,7 +217,7 @@ export class ProfileStore {
         return this.commit(next => {
             const revision = next.revision;
             Object.assign(next, portable, { revision });
-        });
+        }, { lists: false });
     }
 }
 

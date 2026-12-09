@@ -67,6 +67,7 @@ function environment() {
         releaseQuoteCard: () => {},
         syncQuotePlaceholder: () => {},
         filterStatisticsReporter: null,
+        tweetCells: { sync() {} },
         getMainTweetLanguage: tweet => tweet.language,
         isMainAuthorExempt: (tweet, allowed, settings) => context.isAuthorExempt(tweet.author, allowed, settings)
     });

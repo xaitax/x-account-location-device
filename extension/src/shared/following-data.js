@@ -1,4 +1,6 @@
 /** Viewer-specific follow observations. Never part of public profile/cache records. */
+import { viewerProfileLink } from './x-layout.js';
+
 export const FOLLOWING_LIMITS = Object.freeze({
     MAX_ENTRIES: 5000,
     MAX_USERS_PER_RESPONSE: 500,
@@ -31,7 +33,7 @@ export function readFollowingViewer() {
         }
     } catch { /* Cookie access can be restricted; use the visible account below. */ }
     try {
-        const href = document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href');
+        const href = viewerProfileLink()?.getAttribute('href');
         const match = /^\/([a-zA-Z0-9_]{1,15})\/?$/.exec(href || '');
         return match && match[0] === href ? `handle:${match[1].toLowerCase()}` : null;
     } catch {

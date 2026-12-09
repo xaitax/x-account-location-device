@@ -10,7 +10,7 @@
 
 import browserAPI from '../shared/browser-api.js';
 import { prepareBackupImport } from '../shared/backup.js';
-import { MESSAGE_TYPES, VERSION, STORAGE_KEYS, TIMING, affiliationWasChecked } from '../shared/constants.js';
+import { MESSAGE_TYPES, VERSION, STORAGE_KEYS, TIMING, affiliationWasChecked, normalizeAccountId } from '../shared/constants.js';
 import { userCache, filterStores, blockedAffiliations, settings, headersStorage, initializeStorage, UserCacheStorage } from '../shared/storage.js';
 import { FILTER_SOURCES } from '../shared/filter-registry.js';
 import { apiClient, API_ERROR_CODES } from './api-client.js';
@@ -19,12 +19,14 @@ import cloudCache from './cloud-cache.js';
 import { filterStatistics } from './filter-statistics.js';
 import { ProfileStore } from './profile-store.js';
 import { PROFILE_MESSAGES, PROFILE_SETTING_KEYS, profileSettings } from '../shared/profiles.js';
+import { AccountRateLimits } from './account-rate-limits.js';
 
 const profileStore = new ProfileStore(browserAPI.storage.local, {
     getSettings: () => settings.get(),
     getFilters: () => Object.fromEntries(FILTER_SOURCES.map(source => [source.field, filterStores[source.field].getAll()])),
     getGlobalRevision: () => settings.revision
 });
+const accountRateLimits = new AccountRateLimits(browserAPI.storage.local);
 
 // Track initialization state
 let initialized = false;
@@ -49,6 +51,7 @@ async function initialize() {
         try {
             await initializeStorage();
             await profileStore.load();
+            await accountRateLimits.load();
             await cloudCache.init();
 
             const storedHeaders = headersStorage.get();
@@ -147,7 +150,7 @@ async function handleMessage(message, _sender) {
                 return await handleSetTheme(payload);
             
             case MESSAGE_TYPES.GET_RATE_LIMIT_STATUS:
-                return handleGetRateLimitStatus();
+                return handleGetRateLimitStatus(payload);
             
             // Cloud cache handlers
             case MESSAGE_TYPES.GET_CLOUD_CACHE_STATUS:
@@ -301,7 +304,11 @@ async function handleProfileMessage(message) {
             needsAffiliation: profileStore.snapshot(context).filters.blockedAffiliations.length > 0 });
     }
     if (type === MESSAGE_TYPES.FETCH_HOVERCARD_INFO) {
-        return handleFetchHovercardInfo({ ...payload, pageContextRequired: true });
+        return handleFetchHovercardInfo({ ...payload, pageContextRequired: true, accountId });
+    }
+    if (type === MESSAGE_TYPES.REPORT_RATE_LIMIT) {
+        await accountRateLimits.record(accountId, payload.retryAfter);
+        return { success: true };
     }
     if (type === MESSAGE_TYPES.SET_CACHE) {
         const response = handleSetCache(payload);
@@ -441,7 +448,7 @@ function handleFetchUserInfo(args) {
 /**
  * Resolve user info: not-found cache → local cache → cloud cache → X API.
  */
-async function _resolveUserInfo({ screenName, csrfToken, pageContextRequired = false, needsAffiliation }) {
+async function _resolveUserInfo({ screenName, csrfToken, pageContextRequired = false, needsAffiliation, accountId = null }) {
     // Issue #23 diagnostic: trace which source (local/cloud/api) supplied the country and
     // how stale a cloud hit was, so the next flag/pop-up mismatch can be pinned down.
     const debug23 = settings.get('debugMode') === true;
@@ -525,7 +532,7 @@ async function _resolveUserInfo({ screenName, csrfToken, pageContextRequired = f
     }
 
     // Container/account credentials belong to the requesting page, never another tab.
-    if (pageContextRequired) return { success: false, code: 'PAGE_CONTEXT_REQUIRED' };
+    if (pageContextRequired) return pageLookupDecision(accountId);
 
     // 3. Fetch from X API (genuine cache miss only)
     try {
@@ -575,6 +582,14 @@ async function _resolveUserInfo({ screenName, csrfToken, pageContextRequired = f
     }
 }
 
+/** A page lookup waits while X limits this account in any of its tabs (#87). */
+function pageLookupDecision(accountId) {
+    const retryAfter = accountRateLimits.resetFor(accountId);
+    return retryAfter
+        ? { success: false, code: 'RATE_LIMITED', error: 'Rate limit exceeded', retryAfter }
+        : { success: false, code: 'PAGE_CONTEXT_REQUIRED' };
+}
+
 /**
  * Fetch hovercard info handler.
  *
@@ -586,7 +601,7 @@ async function _resolveUserInfo({ screenName, csrfToken, pageContextRequired = f
  * 401. Uncached users still go live and surface a clear, distinct error in the
  * hovercard if auth fails.
  */
-async function handleFetchHovercardInfo({ screenName, csrfToken, pageContextRequired = false }) {
+async function handleFetchHovercardInfo({ screenName, csrfToken, pageContextRequired = false, accountId = null }) {
     // Serve a cached entry first — but ONLY if it carries the FULL hovercard `meta`
     // (i.e. it came from a live X API fetch). Cloud-sourced entries carry just the
     // shared subset and are flagged `meta.partial`, so they fall through to a live
@@ -600,7 +615,7 @@ async function handleFetchHovercardInfo({ screenName, csrfToken, pageContextRequ
         }
     }
 
-    if (pageContextRequired) return { success: false, code: 'PAGE_CONTEXT_REQUIRED' };
+    if (pageContextRequired) return pageLookupDecision(accountId);
 
     try {
         const data = {
@@ -901,13 +916,20 @@ async function handleSetTheme({ theme }) {
 }
 
 /**
- * Get rate limit status handler
+ * Rate-limit status for the popup. Lookups run in X tabs, so their limits are kept
+ * per account; without an account (popup outside X) report the latest one.
  */
-function handleGetRateLimitStatus() {
-    const status = apiClient.getRateLimitStatus();
+function handleGetRateLimitStatus(payload) {
+    const accountId = normalizeAccountId(payload?.accountId) || null;
+    const accountReset = accountId ? accountRateLimits.resetFor(accountId) : accountRateLimits.latest();
+    const now = Date.now();
+    const resetTime = Math.max(apiClient.getRateLimitStatus().resetTime || 0, accountReset);
+    const isRateLimited = resetTime > now;
     return {
         success: true,
-        ...status
+        isRateLimited,
+        resetTime: isRateLimited ? resetTime : null,
+        remainingMs: isRateLimited ? resetTime - now : null
     };
 }
 
@@ -1186,9 +1208,8 @@ async function handleInstalled(details) {
             console.warn('Could not enable cloud cache on install:', cloudErr);
         }
 
-        // The same release tour introduces the extension to new users.
-        const welcomeUrl = browserAPI.runtime.getURL('options/options.html') + '?welcome=true';
-        browserAPI.tabs.create({ url: welcomeUrl });
+        // New users get the setup guide; existing users only ever open it themselves.
+        browserAPI.tabs.create({ url: browserAPI.runtime.getURL('welcome/welcome.html') });
     } else if (details.reason === 'update') {
         // Extension updated
         const previousVersion = details.previousVersion || '1.0.0';
@@ -1333,4 +1354,4 @@ if (runtimeNS?.runtime?.onSuspend) {
 initialize().catch(() => {}); // Logged by initialize; message requests can retry.
 
 // Export for potential use in popup
-export { handleMessage, initialize };
+export { handleMessage, initialize, handleInstalled };

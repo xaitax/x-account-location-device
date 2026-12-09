@@ -56,6 +56,7 @@ button:focus:not(:focus-visible) { outline: none; }
 :is(.settings-subtitle, .settings-subtitle + .section-hint) + .settings-group > .option-row:last-child { border-bottom: 0; }
 .option-row { display: flex; align-items: center; justify-content: space-between; gap: 28px; min-height: 74px; padding: 16px 0; border-bottom: 1px solid var(--xp-border); }
 .option-info { flex: 1; min-width: 0; }
+.option-row > .btn { flex-shrink: 0; }
 .option-label { display: block; color: var(--xp-text); font-size: 14px; font-weight: 500; }
 .option-description { display: block; margin-top: 4px; color: var(--xp-text-dim); font-size: 12px; line-height: 1.6; }
 .option-select { flex: 0 0 auto; max-width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--xp-border); border-radius: 6px; background: var(--xp-surface); color: var(--xp-text); font-size: 13px; cursor: pointer; }
@@ -218,37 +219,66 @@ button:focus:not(:focus-visible) { outline: none; }
 .save-status.visible { opacity: 1; visibility: visible; }
 .save-status.save-error { color: var(--xp-danger); }
 
-.whats-new-banner { position: relative; margin: 0 0 32px; padding: 28px; border: 1px solid var(--xp-border); border-radius: 10px; background: var(--xp-surface); }
-.whats-new-close { position: absolute; top: 14px; right: 14px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--xp-text-dim); }
+/* What's New, shown once after a feature update: the release number in the logo's orbit,
+   three features with a way in, then the support note. */
+.whats-new-banner { position: relative; margin: 0 0 32px; padding: 32px 32px 28px; overflow: hidden; overflow-wrap: anywhere; border: 1px solid var(--xp-border); border-radius: 14px; background: radial-gradient(80% 110% at 0% 0%, var(--xp-accent-soft), transparent 62%), var(--xp-surface); }
+.whats-new-close { position: absolute; z-index: 2; top: 14px; right: 14px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--xp-text-dim); }
 .whats-new-close:hover { border-color: var(--xp-border); color: var(--xp-text); }
-.whats-new-content h2 { margin: 0 40px 8px 0; font-size: 24px; line-height: 1.3; font-weight: 600; letter-spacing: -.025em; }
-.whats-new-subtitle { margin: 0; color: var(--xp-text-dim); font-size: 13px; line-height: 1.6; }
-.whats-new-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 24px; }
-.whats-new-feature + .whats-new-feature { padding-inline-start: 24px; border-inline-start: 1px solid var(--xp-border); }
-.whats-new-cta { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 22px 0 0; padding-top: 18px; border-top: 1px solid var(--xp-support-line); }
-.whats-new-support-copy { flex: 1; min-width: 0; }
-.whats-new-support-title { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; color: var(--xp-support); font-size: 13px; line-height: 1.5; font-weight: 600; }
-.whats-new-cta p { margin: 0; color: var(--xp-text-dim); font-size: 12px; line-height: 1.6; }
-.whats-new-cta strong { color: var(--xp-text); font-weight: 600; }
-.whats-new-support-action { border-color: var(--xp-support-line); color: var(--xp-support); }
-.whats-new-support-action:hover { border-color: var(--xp-support); background: var(--xp-support-soft); }
-.whats-new-feature { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-.whats-new-feature h3 { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 10px; font-size: 20px; font-weight: 600; line-height: 1.4; letter-spacing: -.02em; }
-.whats-new-feature h3 .settings-icon { margin-top: 4px; color: var(--xp-accent); }
-.whats-new-feature p { margin: 0; color: var(--xp-text-dim); font-size: 13px; line-height: 1.65; }
-.whats-new-feature p strong { color: var(--xp-text); font-weight: 600; }
+.whats-new-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 24px 40px; padding-right: 40px; }
+.whats-new-mark { position: relative; display: grid; place-items: center; width: 264px; height: 165px; }
+.whats-new-orbit { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.whats-new-orbit-front { z-index: 1; }
+.whats-new-orbit-ring { fill: none; stroke: var(--xp-accent); stroke-width: 1.5; stroke-linecap: round; opacity: .6; }
+.whats-new-orbit-dot { fill: var(--xp-accent); }
+.whats-new-number { position: relative; color: var(--xp-text); font-size: 104px; line-height: 1; font-weight: 700; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
+.whats-new-intro { min-width: 0; }
+.whats-new-content h2 { display: grid; gap: 8px; margin: 0; }
+.whats-new-kicker { color: var(--xp-accent); font-size: 13px; line-height: 1.4; font-weight: 600; }
+.whats-new-headline { color: var(--xp-text); font-size: 34px; line-height: 1.12; font-weight: 650; letter-spacing: -.03em; text-wrap: balance; }
+.whats-new-subtitle { max-width: 62ch; margin: 12px 0 0; color: var(--xp-text-dim); font-size: 14px; line-height: 1.6; }
 .whats-new-actions, .whats-new-support-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.whats-new-actions { margin-top: 22px; }
+.whats-new-actions { gap: 16px; margin-top: 20px; }
 .whats-new-changelog, .whats-new-support-actions > a { font-size: 12px; }
-.whats-new-actions + .whats-new-cta { margin-top: 24px; }
-.whats-new-support-actions { flex: 0 0 auto; gap: 8px; }
-.whats-new-banner { overflow-wrap: anywhere; }
-.whats-new-notice { display: flex; align-items: flex-start; gap: 10px; margin-top: 22px; padding: 14px 16px; border: 1px solid var(--xp-border); border-inline-start: 2px solid var(--xp-alert); border-radius: 6px; background: var(--xp-alert-soft); }
-.whats-new-notice > .settings-icon { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; color: var(--xp-alert); }
-.whats-new-notice > div { min-width: 0; }
-.whats-new-notice h3 { margin: 0 0 5px; color: var(--xp-text); font-size: 13px; font-weight: 600; line-height: 1.5; }
-.whats-new-notice p { margin: 0; color: var(--xp-text-dim); font-size: 12px; line-height: 1.65; }
-.whats-new-notice a { display: inline-block; margin-top: 7px; color: var(--xp-accent); font-size: 12px; text-underline-offset: 3px; }
+.whats-new-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--xp-border); }
+.whats-new-feature { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.whats-new-feature + .whats-new-feature { padding-inline-start: 24px; border-inline-start: 1px solid var(--xp-border); }
+.whats-new-feature h3 { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 8px; font-size: 17px; font-weight: 600; line-height: 1.4; letter-spacing: -.015em; }
+.whats-new-feature h3 .settings-icon { margin-top: 2px; color: var(--xp-accent); }
+.whats-new-feature p { margin: 0; color: var(--xp-text-dim); font-size: 13px; line-height: 1.65; }
+.whats-new-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 12px; color: var(--xp-accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+.whats-new-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.whats-new-link .settings-icon, .whats-new-link svg { width: 14px; height: 14px; }
+.whats-new-also { margin: 24px 0 0; color: var(--xp-text-dim); font-size: 13px; line-height: 1.6; }
+.whats-new-also strong { color: var(--xp-text); font-weight: 600; }
+/* Support: a warm panel in the rose support color; the note, with the two ways to help beside it. */
+.whats-new-cta { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon copy actions"; align-items: center; gap: 14px 24px; margin: 24px 0 0; padding: 22px 24px; border: 1px solid var(--xp-support-line); border-radius: 12px; background: linear-gradient(115deg, color-mix(in srgb, var(--xp-support) 12%, transparent), var(--xp-support-soft) 60%); }
+.whats-new-support-icon { grid-area: icon; align-self: start; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: color-mix(in srgb, var(--xp-support) 16%, transparent); color: var(--xp-support); }
+.whats-new-support-icon .settings-icon, .whats-new-support-icon svg { width: 22px; height: 22px; }
+.whats-new-support-copy { grid-area: copy; min-width: 0; }
+.whats-new-support-title { margin: 0 0 6px; color: var(--xp-text); font-size: 16px; line-height: 1.4; font-weight: 650; letter-spacing: -.01em; }
+.whats-new-support-copy p { max-width: 76ch; margin: 0; color: var(--xp-text-dim); font-size: 13px; line-height: 1.65; }
+.whats-new-cta strong { color: var(--xp-text); font-weight: 600; }
+/* The monthly cost, marked like a highlighter stroke inside the sentence rather than set apart. */
+.whats-new-support-mark { padding: 0 .2em; border-radius: 3px; background: linear-gradient(transparent 55%, color-mix(in srgb, var(--xp-support) 32%, transparent) 55%); color: var(--xp-text); font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.whats-new-support-actions { grid-area: actions; flex-wrap: nowrap; gap: 8px; }
+.whats-new-support-actions > a { font-size: 13px; }
+.whats-new-support-action { border-color: var(--xp-support-line); background: transparent; color: var(--xp-support); }
+.whats-new-support-action:hover { border-color: var(--xp-support); background: var(--xp-support-soft); }
+.whats-new-support-primary, .whats-new-support-primary:hover { border-color: var(--xp-support); background: var(--xp-support); color: var(--xp-bg); }
+.whats-new-support-primary:hover { filter: brightness(1.06); }
+/* Keeps the product name on one line instead of breaking after its hyphen. */
+.nowrap { white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* One entrance per release: the number settles while the orbit draws around it. */
+@media (prefers-reduced-motion: no-preference) {
+    .whats-new-number { animation: whats-new-rise .6s cubic-bezier(.2, .7, .2, 1) both; }
+    .whats-new-orbit-ring { stroke-dasharray: 1; animation: whats-new-draw .9s cubic-bezier(.4, 0, .2, 1) .15s both; }
+    .whats-new-orbit-front .whats-new-orbit-ring { animation-delay: .6s; }
+    .whats-new-orbit-dot { animation: whats-new-fade .4s ease-out 1.25s both; }
+}
+@keyframes whats-new-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes whats-new-rise { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes whats-new-fade { from { opacity: 0; } to { opacity: 1; } }
 
 @media (max-width: 960px) {
     .options-container { width: calc(100% - 40px); }
@@ -257,9 +287,9 @@ button:focus:not(:focus-visible) { outline: none; }
     .cloud-stat:nth-child(3) { border-left: 0; }
     .cloud-stat:nth-child(n + 3) { border-top: 1px solid var(--xp-border); }
     .support-content { flex-direction: column; align-items: flex-start; gap: 14px; }
-    .whats-new-features { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-    .whats-new-feature + .whats-new-feature { padding-inline-start: 0; padding-top: 20px; border-inline-start: 0; border-top: 1px solid var(--xp-border); }
-    .whats-new-cta { align-items: flex-start; flex-direction: column; gap: 12px; }
+    .whats-new-mark { width: 200px; height: 125px; }
+    .whats-new-number { font-size: 76px; }
+    .whats-new-headline { font-size: 30px; }
     .xp-stat-geography { grid-template-columns: minmax(0, 1fr); }
     .xp-stat-map { max-width: 480px; margin: 0 auto; }
     .xp-stat-country-side { border-left: 0; border-top: 1px solid var(--xp-border); }
@@ -281,8 +311,15 @@ button:focus:not(:focus-visible) { outline: none; }
     .option-select { min-height: 44px; }
     .btn { min-height: 44px; }
     .section-title { font-size: 22px; }
-    .whats-new-banner { padding: 22px; }
-    .whats-new-content h2 { font-size: 22px; }
+    .whats-new-banner { padding: 24px 22px 22px; }
+    .whats-new-hero { grid-template-columns: minmax(0, 1fr); padding-right: 0; }
+    .whats-new-mark { width: 176px; height: 110px; margin-left: -8px; }
+    .whats-new-number { font-size: 64px; }
+    .whats-new-headline { font-size: 26px; }
+    .whats-new-features { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .whats-new-feature + .whats-new-feature { padding-inline-start: 0; padding-top: 20px; border-inline-start: 0; border-top: 1px solid var(--xp-border); }
+    .whats-new-cta { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon copy" "icon actions"; align-items: start; padding: 20px; }
+    .whats-new-support-actions { flex-wrap: wrap; }
     .rate-limit-banner { margin-top: 0; }
 }
 
@@ -313,12 +350,12 @@ button:focus:not(:focus-visible) { outline: none; }
     .cloud-warning > .settings-icon { width: 16px; height: 16px; flex-basis: 16px; }
     .cloud-warning > .settings-icon svg { width: 16px; height: 16px; }
     .whats-new-banner { padding: 18px; margin-bottom: 22px; }
-    .whats-new-content h2 { font-size: 20px; }
-    .whats-new-cta { padding-top: 16px; }
+    .whats-new-headline { font-size: 23px; }
+    .whats-new-cta { grid-template-columns: minmax(0, 1fr); grid-template-areas: "icon" "copy" "actions"; padding: 16px; }
     .whats-new-support-actions { width: 100%; }
     .whats-new-support-actions { align-items: stretch; flex-direction: column; gap: 8px; }
     .whats-new-close { right: 8px; top: 8px; }
-    .whats-new-feature h3 { font-size: 18px; }
+    .whats-new-feature h3 { font-size: 16px; }
     .save-status { right: 16px; bottom: 16px; }
 }
 

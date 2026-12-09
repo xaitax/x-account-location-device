@@ -1,6 +1,8 @@
 /**
- * Graphite toolbar popup. Quick controls use the same revisioned settings API
- * as the full settings page; optional status requests never block interaction.
+ * Graphite toolbar popup: status, the master switch, and one card for the selected
+ * profile's filters. Display and behavior options live in Settings. Both controls here
+ * use the same revisioned settings API as the full settings page; optional status
+ * requests never block interaction.
  */
 import browserAPI from '../shared/browser-api.js';
 import { MESSAGE_TYPES, VERSION, TIMING, STORAGE_KEYS } from '../shared/constants.js';
@@ -9,22 +11,15 @@ import { dialogIcon } from '../content/dialog-icons.js';
 import { createProfileClient, resolveActiveProfileContext } from '../shared/profile-client.js';
 import { createProfilePicker } from '../shared/profile-picker.js';
 import { PROFILE_MESSAGES } from '../shared/profiles.js';
+import { createBlockingModeControl } from '../shared/blocking-mode-control.js';
+import { guideUrl } from '../shared/guide-link.js';
+import { X_DESIGN, readActiveTabDesign } from '../shared/x-design.js';
+import { savedFilterCount, rankedPlaces, sinceLabel } from '../shared/filter-summary.js';
+import { flagImageUrl } from '../content/icons.js';
 
-const TOGGLES = [
-    ['toggle-enabled', 'enabled', true],
-    ['toggle-flags', 'showFlags', true],
-    ['toggle-devices', 'showDevices', true],
-    ['toggle-flag-device', 'flagFromDevice', false],
-    ['toggle-vpn', 'showVpnIndicator', true],
-    ['toggle-vpn-users', 'showVpnUsers', true],
-    ['toggle-sidebar-link', 'showSidebarBlockerLink', true],
-    ['toggle-info-icon', 'showInfoIcon', true],
-    ['toggle-click-details', 'hovercardTrigger', 'hover'],
-    ['toggle-capture-button', 'showCaptureButton', true]
-];
 const byId = id => document.getElementById(id);
 const snapshots = createSnapshotTracker();
-const pending = new Set();
+let savingEnabled = false;
 let settings = {};
 let settingsLoaded = false;
 let settingsFailed = false;
@@ -36,8 +31,9 @@ let statsGeneration = 0;
 let cloudAllowed = false;
 let communityTotal = null;
 let communityVersion = 0;
-let clearingCache = false;
 let profilePicker = null;
+let blockingMode = null;
+let blockingModeContext = '';
 const profileClient = createProfileClient({
     followEditorSelection: true,
     transport: message => browserAPI.runtime.sendMessage(message),
@@ -58,13 +54,16 @@ function initialize() {
     browserAPI.runtime.onMessage.addListener(handleMessage);
     profilePicker = createProfilePicker({ client: profileClient, label: 'Filter profile' });
     byId('profile-picker-host').append(profilePicker.element);
+    profileClient.subscribe(renderFilterSummary);
     browserAPI.storage.onChanged.addListener(handleStorageChange);
     window.addEventListener('pagehide', cleanup, { once: true });
     renderSettings();
     void loadTheme();
     void loadSettings();
     void loadStats();
+    void loadFilterStatistics();
     void loadRateLimitStatus();
+    void loadTabDesign();
     rateLimitInterval = setInterval(loadRateLimitStatus, TIMING.RATE_LIMIT_CHECK_MS);
 }
 
@@ -89,22 +88,107 @@ function setStatus(message, error = false) {
 function renderSettings() {
     if (closed) return;
     const enabled = settings.enabled !== false;
-    for (const [id, key, fallback] of TOGGLES) {
-        const input = byId(id);
-        input.checked = settingsLoaded && (key === 'hovercardTrigger'
-            ? settings[key] === 'click' : (settings[key] ?? fallback) === true);
-        input.disabled = !settingsLoaded || pending.has(id) || pending.has('toggle-enabled')
-            || (id !== 'toggle-enabled' && !enabled);
-    }
-    const state = byId('extension-state');
-    state.dataset.state = settingsLoaded ? (enabled ? 'on' : 'off') : (settingsFailed ? 'error' : 'loading');
-    byId('extension-status').textContent = settingsLoaded ? (enabled ? 'X-Posed is on' : 'X-Posed is paused')
-        : (settingsFailed ? 'Settings unavailable' : 'Loading settings');
-    byId('extension-status-description').textContent = settingsLoaded
-        ? (enabled ? 'Your saved preferences apply on X.' : 'Your saved preferences are kept.')
-        : (settingsFailed ? 'Try again to load your saved preferences.' : 'Checking your saved preferences.');
+    const power = byId('toggle-enabled');
+    power.checked = settingsLoaded && enabled;
+    power.disabled = !settingsLoaded || savingEnabled;
+    const state = settingsLoaded ? (enabled ? 'on' : 'off') : (settingsFailed ? 'error' : 'loading');
+    byId('filters-card').dataset.state = state;
+    byId('power').title = settingsLoaded ? (enabled ? 'Pause X-Posed' : 'Turn X-Posed back on') : '';
+    // The card explains only what needs attention: a pause or settings that did not load.
+    byId('state-note').hidden = state === 'on' || state === 'loading';
+    byId('extension-status').textContent = {
+        on: 'X-Posed is on', off: 'X-Posed is paused', error: 'Settings unavailable', loading: 'Loading settings'
+    }[state];
+    byId('extension-status-description').textContent = {
+        on: 'Your saved preferences apply on X.',
+        off: 'Nothing shows on X until you turn it back on. Your filters stay saved.',
+        error: 'Try again to load your saved preferences.',
+        loading: 'Checking your saved preferences.'
+    }[state];
     byId('btn-retry-settings').hidden = !settingsFailed;
     renderRateLimit();
+    renderBlockingMode();
+}
+
+/** The selected profile's saved filter count; the profile picker appears once there is a second profile. */
+function renderFilterSummary(state = profileClient.state) {
+    if (closed) return;
+    byId('profile-picker-host').hidden = !(state?.profiles?.length > 1);
+    const count = state?.snapshot ? savedFilterCount(state.snapshot) : null;
+    byId('saved-count').textContent = count === null ? '' : (count ? `${count.toLocaleString()} saved` : 'None yet');
+}
+
+async function loadFilterStatistics() {
+    try {
+        const response = await browserAPI.runtime.sendMessage({ type: MESSAGE_TYPES.GET_FILTER_STATISTICS });
+        if (!closed) renderCaught(response?.success ? response.data : null);
+    } catch {
+        renderCaught(null);
+    }
+}
+
+/** How many posts your filters caught, from how many locations since when, and the top four by name. */
+function renderCaught(statistics) {
+    if (closed) return;
+    const total = Number.isSafeInteger(statistics?.totalPosts) && statistics.totalPosts >= 0 ? statistics.totalPosts : null;
+    const { top, more } = rankedPlaces(total ? statistics.countryCounts : null);
+    const locations = top.length + more;
+    byId('caught-number').textContent = total === null ? '–' : total.toLocaleString();
+    byId('caught-label').textContent = total === 1 ? 'post caught' : 'posts caught';
+    byId('caught-since').textContent = total === null ? 'Statistics are unavailable right now.'
+        : total === 0 ? 'Posts your filters catch on X are counted here.'
+            : [locations ? `from ${locations.toLocaleString()} location${locations === 1 ? '' : 's'}` : '', sinceLabel(statistics.since)]
+                .filter(Boolean).join(' ');
+    const items = top.map(place => {
+        const item = document.createElement('li');
+        item.title = `${place.label}: ${place.count.toLocaleString()} post${place.count === 1 ? '' : 's'}`;
+        const flag = flagImageUrl(place.key);
+        let marker;
+        if (flag) {
+            marker = document.createElement('img');
+            marker.src = flag;
+            marker.alt = '';
+            marker.decoding = 'async';
+            marker.referrerPolicy = 'no-referrer';
+        } else {
+            // Regions have no flag.
+            marker = document.createElement('span');
+            marker.className = 'place-icon popup-icon';
+            marker.append(dialogIcon('map', 16));
+        }
+        const name = document.createElement('span');
+        name.className = 'place-name';
+        name.textContent = place.label;
+        const count = document.createElement('span');
+        count.className = 'place-count';
+        count.textContent = place.count.toLocaleString();
+        item.append(marker, name, count);
+        return item;
+    });
+    const list = byId('caught-places');
+    list.replaceChildren(...items);
+    list.hidden = !items.length;
+}
+
+/** Hide/Highlight for the selected profile: the same control as Settings and the Blocking dialog on X. */
+function syncBlockingMode(revision) {
+    if (!settingsLoaded) return;
+    const context = JSON.stringify([profileClient.state.accountId, profileClient.state.profileId]);
+    if (!blockingMode) {
+        blockingMode = createBlockingModeControl({ id: 'popup-blocking-mode', settings, revision,
+            onChange: payload => profileClient.send({ type: MESSAGE_TYPES.SET_SETTINGS, payload }) });
+        byId('blocking-mode-host').append(blockingMode.element);
+    } else if (context !== blockingModeContext) {
+        blockingMode.reset(settings, revision);
+    } else {
+        blockingMode.update(settings, revision);
+    }
+    blockingModeContext = context;
+    renderBlockingMode();
+}
+
+function renderBlockingMode() {
+    if (blockingMode) blockingMode.element.disabled = !settingsLoaded || settings.enabled === false;
 }
 
 function acceptSettings(data, revision) {
@@ -114,6 +198,7 @@ function acceptSettings(data, revision) {
     settingsLoaded = true;
     settingsFailed = false;
     renderSettings();
+    syncBlockingMode(revision);
     return true;
 }
 
@@ -130,6 +215,8 @@ async function loadSettings() {
         if (response?.success === false || !profileClient.state.ready) {
             throw new Error('Could not read settings');
         }
+        // The first status read ran before the tab's account was known.
+        void loadRateLimitStatus();
     } catch {
         if (closed || request !== settingsRequest) return;
         settingsFailed = !settingsLoaded;
@@ -142,15 +229,16 @@ async function loadSettings() {
     }
 }
 
-async function saveToggle(id, key, value) {
-    if (!settingsLoaded || pending.has(id)) return;
+async function saveEnabled(value) {
+    if (!settingsLoaded || savingEnabled) return;
     const generation = profileClient.state.generation;
-    pending.add(id);
+    savingEnabled = true;
     renderSettings();
-    setStatus('Saving...');
+    // The switch itself shows the saved state; only a failure needs words.
+    setStatus('');
     try {
         const response = await profileClient.send({
-            type: MESSAGE_TYPES.SET_SETTINGS, payload: { [key]: value }
+            type: MESSAGE_TYPES.SET_SETTINGS, payload: { enabled: value }
         });
         if (closed || response?.code === 'CANCELLED') return;
         if (!response?.success || !response.data || typeof response.data !== 'object' || Array.isArray(response.data)) {
@@ -158,12 +246,11 @@ async function saveToggle(id, key, value) {
         }
         // A newer broadcast wins over an older acknowledgement.
         acceptSettings(response.data, response.revision);
-        setStatus('Changes saved');
     } catch {
         if (generation !== profileClient.state.generation) return;
         setStatus('Could not save this change. Your previous setting is unchanged.', true);
     } finally {
-        pending.delete(id);
+        savingEnabled = false;
         renderSettings();
     }
 }
@@ -207,11 +294,12 @@ function validCount(value) {
 
 function renderCache(total, community) {
     if (closed) return;
-    byId('cache-summary').dataset.mode = community ? 'community' : 'local';
-    byId('hero-cap').textContent = community ? 'Community cache' : 'Local cache';
+    const summary = byId('cache-summary');
+    summary.dataset.mode = community ? 'community' : 'local';
+    summary.setAttribute('aria-label', community ? 'Community cache' : 'Local cache');
     byId('stat-community').textContent = validCount(total) ? total.toLocaleString() : 'Unavailable';
-    byId('hero-sub').textContent = community ? 'accounts shared by the community' : 'accounts cached on this device';
-    byId('cache-kind').replaceChildren(dialogIcon(community ? 'cloud' : 'database', 18));
+    byId('hero-sub').textContent = community ? 'accounts shared in the community cache' : 'accounts cached on this device';
+    summary.querySelector('.cache-art-globe').replaceChildren(dialogIcon(community ? 'globe' : 'database', 18));
 }
 
 async function loadLocalStats(generation) {
@@ -259,53 +347,58 @@ async function loadStats() {
 
 async function loadRateLimitStatus() {
     try {
-        const response = await browserAPI.runtime.sendMessage({ type: MESSAGE_TYPES.GET_RATE_LIMIT_STATUS });
+        // X limits each signed-in account; ask for the one this popup was opened on.
+        const accountId = profileClient.state.ready ? profileClient.state.accountId : null;
+        const response = await browserAPI.runtime.sendMessage({ type: MESSAGE_TYPES.GET_RATE_LIMIT_STATUS, payload: { accountId } });
         if (closed || typeof response?.isRateLimited !== 'boolean') return;
         rateStatus = response;
         renderRateLimit();
     } catch { /* A failed status read must not claim the API is healthy. */ }
 }
 
+/** Small header indicator: lookup health, or how long X keeps limiting them. */
 function renderRateLimit() {
-    const banner = byId('rate-limit-banner');
-    banner.hidden = settingsLoaded && settings.enabled === false || !rateStatus?.isRateLimited;
-    if (banner.hidden) return;
+    const indicator = byId('api-status');
+    // Never claim health before a status read, and say nothing while X-Posed is paused.
+    indicator.hidden = !rateStatus || (settingsLoaded && settings.enabled === false);
+    if (indicator.hidden) return;
+    if (!rateStatus.isRateLimited) {
+        indicator.dataset.state = 'ok';
+        byId('api-status-text').textContent = 'API OK';
+        indicator.title = 'No rate limits active. Lookups are working.';
+        return;
+    }
     const reset = new Date(rateStatus.resetTime).getTime();
     const remaining = Number.isFinite(rateStatus.remainingMs) ? rateStatus.remainingMs
         : (Number.isFinite(reset) ? reset - Date.now() : 0);
     const minutes = Math.ceil(remaining / 60000);
-    banner.querySelector('.rate-limit-title').textContent = 'X is limiting lookups';
-    byId('rate-limit-time').textContent = minutes > 0
-        ? `Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`
-        : 'Waiting for X to allow requests again.';
+    indicator.dataset.state = 'limited';
+    byId('api-status-text').textContent = minutes > 0 ? `API limited · ${minutes} min` : 'API limited';
+    indicator.title = minutes > 0
+        ? `X is limiting lookups. They resume in about ${minutes} minute${minutes === 1 ? '' : 's'}.`
+        : 'X is limiting lookups. Waiting for X to allow requests again.';
 }
 
-async function clearLocalCache() {
-    if (clearingCache) return;
-    clearingCache = true;
-    byId('btn-confirm-clear').disabled = true;
-    byId('btn-cancel-clear').disabled = true;
-    byId('btn-clear-cache').disabled = true;
-    setStatus('Clearing local cache...');
+/** Which X design the active tab runs, so screenshots and reports can say so. */
+async function loadTabDesign() {
+    const design = await readActiveTabDesign(browserAPI);
+    if (closed || !design) return;
+    const chip = byId('x-design');
+    const isNew = design === X_DESIGN.NEW;
+    chip.textContent = isNew ? 'New X design' : 'Classic X design';
+    chip.title = `This tab shows X’s ${isNew ? 'new' : 'classic'} design. X-Posed works with both.`;
+    chip.hidden = false;
+}
+
+/** Open the setup guide on this popup's profile, like Settings. */
+async function openGuide(event) {
+    event.preventDefault();
     try {
-        const response = await browserAPI.runtime.sendMessage({ type: MESSAGE_TYPES.SET_CACHE, payload: { action: 'clear' } });
-        if (closed) return;
-        if (!response?.success) throw new Error('Clear failed');
-        byId('cache-clear-confirm').hidden = true;
-        byId('btn-clear-cache').setAttribute('aria-expanded', 'false');
-        // Clearing local entries never changes the community count or refetches it.
-        if (byId('cache-summary').dataset.mode === 'local') await loadLocalStats(statsGeneration);
-        setStatus('Local cache cleared. Your settings and filters are unchanged.');
-        byId('btn-clear-cache').focus();
+        await browserAPI.tabs.create({ url: guideUrl(browserAPI, profileClient.state) });
+        // Firefox mobile leaves the toolbar surface open after the new tab appears.
+        try { window.close(); } catch { /* Some hosts do not allow self-close. */ }
     } catch {
-        setStatus('Could not clear the local cache. Please try again.', true);
-    } finally {
-        clearingCache = false;
-        if (!closed) {
-            byId('btn-confirm-clear').disabled = false;
-            byId('btn-cancel-clear').disabled = false;
-            byId('btn-clear-cache').disabled = false;
-        }
+        setStatus('Could not open the setup guide. Please try again.', true);
     }
 }
 
@@ -329,26 +422,11 @@ async function openSettings(blocking = false) {
 }
 
 function setupEventListeners() {
-    for (const [id, key] of TOGGLES) {
-        byId(id).addEventListener('change', event => {
-            const checked = event.target.checked;
-            void saveToggle(id, key, key === 'hovercardTrigger' ? (checked ? 'click' : 'hover') : checked);
-        });
-    }
+    byId('toggle-enabled').addEventListener('change', event => { void saveEnabled(event.target.checked); });
     byId('btn-retry-settings').addEventListener('click', () => { void loadSettings(); });
     byId('btn-options').addEventListener('click', () => { void openSettings(); });
+    byId('link-guide').addEventListener('click', event => { void openGuide(event); });
     byId('btn-blocking').addEventListener('click', () => { void openSettings(true); });
-    byId('btn-clear-cache').addEventListener('click', () => {
-        byId('cache-clear-confirm').hidden = false;
-        byId('btn-clear-cache').setAttribute('aria-expanded', 'true');
-        byId('btn-cancel-clear').focus();
-    });
-    byId('btn-cancel-clear').addEventListener('click', () => {
-        byId('cache-clear-confirm').hidden = true;
-        byId('btn-clear-cache').setAttribute('aria-expanded', 'false');
-        byId('btn-clear-cache').focus();
-    });
-    byId('btn-confirm-clear').addEventListener('click', () => { void clearLocalCache(); });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize);

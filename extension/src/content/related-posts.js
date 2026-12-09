@@ -2,10 +2,11 @@
 import { ownPostId, quotedPostId, QUOTE_CARD_SELECTOR, quoteCardOf } from './post-identity.js';
 import { getPostRelation } from './post-relations-cache.js';
 import { createFilterPlaceholder, updateFilterPlaceholder } from './filter-placeholder.js';
+import { SELECTORS, qualifySelector } from '../shared/constants.js';
 
 const MAX_DEPTH = 32;
 const MAX_NODES = 128;
-const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
+const ARTICLE_SELECTOR = SELECTORS.TWEET;
 
 function matchingVerdict(verdict) {
     return !!verdict && Array.isArray(verdict.reasons) && verdict.reasons.length > 0;
@@ -67,28 +68,28 @@ export function createRelatedPostController({
     function snapshotFacts(article) {
         const facts = [];
         let textCount = 0;
-        for (const text of article.querySelectorAll('[data-testid="tweetText"]')) {
-            if (text.closest('article') !== article || quoteCardOf(text, article)) continue;
+        for (const text of article.querySelectorAll(SELECTORS.TWEET_TEXT)) {
+            if (text.closest(ARTICLE_SELECTOR) !== article || quoteCardOf(text, article)) continue;
             const value = text.textContent.slice(0, 512);
             if (value) facts.push(`text:${value}`);
             if (++textCount >= 4) break;
         }
         let mediaCount = 0;
-        for (const image of article.querySelectorAll('[data-testid="tweetPhoto"] img')) {
-            if (image.closest('article') !== article || quoteCardOf(image, article)) continue;
+        for (const image of article.querySelectorAll(SELECTORS.POST_IMAGE)) {
+            if (image.closest(ARTICLE_SELECTOR) !== article || quoteCardOf(image, article)) continue;
             const src = image.getAttribute('src');
             if (src) facts.push(`media:${src.slice(0, 256)}`);
             if (++mediaCount >= 4) break;
         }
         let quoteCount = 0;
         for (const card of article.querySelectorAll(QUOTE_CARD_SELECTOR)) {
-            if (card.closest('article') !== article || quoteCardOf(card, article)) continue;
+            if (card.closest(ARTICLE_SELECTOR) !== article || quoteCardOf(card, article)) continue;
             const id = quotedPostId(card);
             if (id) facts.push(`quote:${id}`);
             else {
-                const author = card.querySelector('[data-testid="User-Name"]')?.dataset.xScreenName || '';
+                const author = card.querySelector(SELECTORS.POST_AUTHOR)?.dataset.xScreenName || '';
                 let ownText = '';
-                for (const text of card.querySelectorAll('[data-testid="tweetText"]')) {
+                for (const text of card.querySelectorAll(SELECTORS.TWEET_TEXT)) {
                     if (quoteCardOf(text, article) === card) {
                         ownText = text.textContent.slice(0, 512);
                         break;
@@ -114,8 +115,8 @@ export function createRelatedPostController({
     function identity(article) {
         let author = getMainAuthor?.(article);
         if (!author) {
-            for (const name of article.querySelectorAll('[data-testid="User-Name"]')) {
-                if (name.closest('article') === article && !quoteCardOf(name, article)) {
+            for (const name of article.querySelectorAll(SELECTORS.POST_AUTHOR)) {
+                if (name.closest(ARTICLE_SELECTOR) === article && !quoteCardOf(name, article)) {
                     author = name.dataset.xScreenName;
                     break;
                 }
@@ -159,7 +160,7 @@ export function createRelatedPostController({
     function reset({ preserveReveals = false } = {}) {
         // No strongly retained articles or timeline-wide enumeration during sync.
         // Detached old rows are cleaned if X restores them and sync runs again.
-        for (const article of document.querySelectorAll(`${ARTICLE_SELECTOR}[data-x-related-block]`)) {
+        for (const article of document.querySelectorAll(qualifySelector(ARTICLE_SELECTOR, '[data-x-related-block]'))) {
             clearPresentation(article, states.get(article));
         }
         if (!preserveReveals) {

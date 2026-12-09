@@ -872,32 +872,52 @@
     display: none !important;
 }
 
+/* Hide X's empty native frame with a fully filtered row (issue #86). The
+   controller preserves visible siblings, nested quotes and Show post controls.
+   Each selector names the classic app's test id and the rebuilt app's X-Posed
+   mark (data-xp-*, see shared/x-layout.js). */
+:is([data-testid="cellInnerDiv"], [data-xp-cell])[data-x-cell-hidden="true"] {
+    display: none !important;
+}
+/* X's new design gives each post its own padded, bordered frame, and one row can hold
+   a whole conversation. A hidden post takes its frame along, so no empty strip stays
+   between the posts that remain. The states match the rules that hide the post. */
+[data-xp-cell] div:has(> article[data-xp-post].x-tweet-blocked, > article[data-xp-post] [data-x-block="hide"], > article[data-xp-post][data-x-lang-block="hide"]:not([data-x-related-block="hide"])) {
+    display: none !important;
+}
+
 /* Resilient block/highlight: anchored on a persistent marker (data-x-block) on our
    processed username element, so the ancestor <article> stays styled even after X
    re-renders it and wipes the class. The rails never change row geometry.
-   People lists stay visible. Language matches and quoted cards use the same treatment. */
-.x-tweet-highlighted,
-article[data-testid="tweet"]:has([data-x-block="highlight"]),
-[data-testid="UserCell"][data-x-block="highlight"],
-article[data-testid="tweet"][data-x-lang-block="highlight"],
-article[data-testid="tweet"] [data-x-quote-state="highlight"] {
+   People lists stay visible. Language matches and quoted cards use the same treatment.
+   X's new design insets each post in a full-width frame inside its list row
+   (data-xp-cell), and one row can hold a whole conversation. There the highlighted
+   post's own frame carries the highlight, edge to edge as the article does in
+   classic X. A post outside any row keeps its own. */
+.x-tweet-highlighted:not([data-xp-cell] *),
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):has([data-x-block="highlight"]),
+:is([data-testid="UserCell"], [data-xp-user-cell])[data-x-block="highlight"],
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *))[data-x-lang-block="highlight"],
+:is([data-xp-cell], [data-xp-cell] div):has(> article[data-xp-post]:is(.x-tweet-highlighted, [data-x-lang-block="highlight"]), > article[data-xp-post] [data-x-block="highlight"]),
+:is(article[data-testid="tweet"], article[data-xp-post]) [data-x-quote-state="highlight"] {
     background-color: var(--xp-filter-surface) !important;
 }
-.x-tweet-highlighted,
-article[data-testid="tweet"]:has([data-x-block="highlight"]),
-[data-testid="UserCell"][data-x-block="highlight"],
-article[data-testid="tweet"][data-x-lang-block="highlight"] {
+.x-tweet-highlighted:not([data-xp-cell] *),
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):has([data-x-block="highlight"]),
+:is([data-testid="UserCell"], [data-xp-user-cell])[data-x-block="highlight"],
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *))[data-x-lang-block="highlight"],
+:is([data-xp-cell], [data-xp-cell] div):has(> article[data-xp-post]:is(.x-tweet-highlighted, [data-x-lang-block="highlight"]), > article[data-xp-post] [data-x-block="highlight"]) {
     box-shadow: inset var(--xp-filter-rail-width) 0 0 var(--xp-filter-accent) !important;
 }
 /* Quote media reaches the frame edge and would cover an inset shadow on the card.
    Paint the rail above it instead, without intercepting clicks or resizing content.
    Isolation keeps the rail's stacking layer inside this quote. */
-article[data-testid="tweet"] [data-x-quote-state="highlight"] {
+:is(article[data-testid="tweet"], article[data-xp-post]) [data-x-quote-state="highlight"] {
     position: relative;
     isolation: isolate;
     border-radius: 0 !important;
 }
-article[data-testid="tweet"] [data-x-quote-state="highlight"]::after {
+:is(article[data-testid="tweet"], article[data-xp-post]) [data-x-quote-state="highlight"]::after {
     content: '';
     position: absolute;
     top: 0;
@@ -908,15 +928,15 @@ article[data-testid="tweet"] [data-x-quote-state="highlight"]::after {
     background: var(--xp-filter-accent);
     pointer-events: none;
 }
-article[data-testid="tweet"]:has([data-x-block="hide"]) {
+:is(article[data-testid="tweet"], article[data-xp-post]):has([data-x-block="hide"]) {
     display: none !important;
 }
 
 /* Blocked QUOTED posts (issue #32): a quote card sits inside someone else's tweet, so
    a blocked quoted author must never hide the row. The verdict lands on its own marker
    (data-x-quote-block). Only our reveal button stays visible; X retains its content. */
-article[data-testid="tweet"] [data-x-quote-state="hide"],
-article[data-testid="tweet"][data-x-related-block="hide"] {
+:is(article[data-testid="tweet"], article[data-xp-post]) [data-x-quote-state="hide"],
+:is(article[data-testid="tweet"], article[data-xp-post])[data-x-related-block="hide"] {
     display: block !important;
     container: xp-hidden-quote / inline-size;
     min-height: 44px;
@@ -926,8 +946,8 @@ article[data-testid="tweet"][data-x-related-block="hide"] {
     background: transparent !important;
 }
 /* Collapse the card's real content (avatar, name, text, media) */
-article[data-testid="tweet"] [data-x-quote-state="hide"] > :not(.x-quote-placeholder),
-article[data-testid="tweet"][data-x-related-block="hide"] > :not(.x-related-placeholder) {
+:is(article[data-testid="tweet"], article[data-xp-post]) [data-x-quote-state="hide"] > :not(.x-quote-placeholder),
+:is(article[data-testid="tweet"], article[data-xp-post])[data-x-related-block="hide"] > :not(.x-related-placeholder) {
     display: none !important;
 }
 .x-quote-placeholder {
@@ -981,11 +1001,11 @@ article[data-testid="tweet"][data-x-related-block="hide"] > :not(.x-related-plac
 }
 /* Language blocking (issue #25): a separate article-level marker so it composes with
    the per-author data-x-block above — if either says hide, the row is hidden. */
-article[data-testid="tweet"][data-x-lang-block="hide"]:not([data-x-related-block="hide"]) {
+:is(article[data-testid="tweet"], article[data-xp-post])[data-x-lang-block="hide"]:not([data-x-related-block="hide"]) {
     display: none !important;
 }
 /* An explicit Show post action applies only to this confirmed rendered post. */
-article[data-testid="tweet"][data-x-related-block="shown"] {
+:is(article[data-testid="tweet"], article[data-xp-post])[data-x-related-block="shown"] {
     display: block !important;
 }
 

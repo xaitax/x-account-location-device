@@ -21,10 +21,10 @@ for (const browser of browsers) {
     const styles = manifest.content_scripts.flatMap(entry => entry.css || []);
     assert.equal(styles[0], 'styles/graphite-theme.css', `${browser}: theme must load first`);
     assert.equal(new Set(styles).size, styles.length, `${browser}: duplicate stylesheet registration`);
-    for (const asset of [...styles, 'popup/popup.html', 'popup/popup.css', 'options/options.html', 'options/options.css']) {
+    for (const asset of [...styles, 'popup/popup.html', 'popup/popup.css', 'options/options.html', 'options/options.css', 'welcome/welcome.html', 'welcome/welcome.css']) {
         assert.ok(read(`src/${asset}`).equals(read(`${prefix}${asset}`)), `${browser}: stale ${asset}`);
     }
-    const scripts = ['background.js', 'content.js', 'page-script.js', 'popup/popup.js', 'options/options.js'];
+    const scripts = ['background.js', 'content.js', 'page-script.js', 'popup/popup.js', 'options/options.js', 'welcome/welcome.js'];
     for (const script of scripts) {
         const code = read(`${prefix}${script}`).toString('utf8');
         assert.ok(!code.includes('__BUILD_VERSION__'), `${browser}: unresolved build version in ${script}`);
@@ -33,7 +33,7 @@ for (const browser of browsers) {
     for (const entry of manifest.content_scripts) {
         for (const script of entry.js || []) assert.ok(fs.existsSync(path.join(root, prefix, script)));
     }
-    for (const html of ['popup/popup.html', 'options/options.html']) {
+    for (const html of ['popup/popup.html', 'options/options.html', 'welcome/welcome.html']) {
         const text = read(`${prefix}${html}`).toString('utf8');
         for (const match of text.matchAll(/(?:src|href)="([^"#]+\.(?:css|js|png|svg))"/g)) {
             assert.ok(fs.existsSync(path.resolve(root, prefix, path.dirname(html), match[1])), `${browser}: missing ${match[1]}`);
@@ -47,7 +47,7 @@ for (const browser of browsers) {
     const allowed = new Set(['manifest.json', ...scripts,
         ...fs.readdirSync(path.join(root, 'src/styles')).filter(name => name.endsWith('.css')).map(name => `styles/${name}`),
         'popup/popup.html', 'popup/popup.css', 'options/options.html', 'options/options.css',
-        ...staticAssets]);
+        'welcome/welcome.html', 'welcome/welcome.css', ...staticAssets]);
     for (const asset of allowed) {
         assert.ok(fs.existsSync(path.join(root, prefix, asset)), `${browser}: missing ${asset}`);
     }

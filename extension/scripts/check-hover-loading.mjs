@@ -342,4 +342,68 @@ await check('late responses cannot redraw a different current account or torn-do
     assert.equal(ended.paints.length, afterTeardown); assert.equal(ended.instance.hoverCache.size, 0);
 });
 
+await check('demo cards look real but never look anything up or save', async () => {
+    const e = environment();
+    const drawn = [], quickOptions = [], actions = [];
+    let allowlistLoads = 0;
+    const paint = e.context.buildCardContent;
+    e.context.buildCardContent = options => {
+        drawn.push({ allowlist: options.allowlistControl ?? null, quick: options.quickFilterControl?.element ?? null, loading: options.loading });
+        return paint(options);
+    };
+    e.context.createQuickFilterControl = options => {
+        quickOptions.push(options);
+        return { element: 'demo-quick-filters', refresh() {}, dispose() {} };
+    };
+    e.instance._createAllowlistState = () => ({ element: 'always-show', status: 'status', allowed: null, pending: true });
+    e.instance._renderAllowlist = () => {};
+    e.instance._loadAllowlist = () => { allowlistLoads++; };
+    e.instance._createQuickFilters = () => { throw new Error('demo cards never use the live filter context'); };
+    const state = { blockedCountries: ['united states'], settings: { highlightBlockedTweets: true } };
+    const frozen = rich(epoch - 90 * 24 * 60 * 60 * 1000);
+    e.open(frozen, { demo: true, demoCard: { getState: () => state, onAction: control => actions.push(control) } });
+    await e.settle(); e.advance(5 * 60 * 1000); await e.settle();
+    assert.equal(e.requests.length, 0, 'the sample account is never looked up');
+    assert.deepEqual(drawn[0], { allowlist: 'always-show', quick: 'demo-quick-filters', loading: false },
+        'Always Show and the quick filters appear exactly as on X');
+    assert.equal(allowlistLoads, 0, 'the demo shield never reads the Always Show list');
+    assert.equal(quickOptions[0].getState(), state, 'quick filters show the guide’s real filter state');
+    assert.equal((await quickOptions[0].sendMessage({ type: MESSAGE_TYPES.SET_BLOCKED_COUNTRIES })).success, false);
+    assert.equal(e.instance.hoverCache.size, 0, 'demo data never enters the shared card cache');
+    assert.deepEqual(e.events, [], 'demo data never updates other badges');
+
+    // Taps on the shield or a quick filter are intercepted before their own handlers run.
+    let stopped = false, prevented = false;
+    const control = { tag: 'quick filter button' };
+    e.card.dispatchEvent({ type: 'click', target: { closest: selector => selector.includes('x-posed-quick-filters') ? control : null },
+        stopPropagation: () => { stopped = true; }, preventDefault: () => { prevented = true; } });
+    assert.deepEqual([stopped, prevented, actions], [true, true, [control]]);
+
+    // A real card shown later is not intercepted.
+    e.instance._createQuickFilters = () => null;
+    e.open(rich(), { anchor: e.badge() });
+    stopped = false;
+    e.card.dispatchEvent({ type: 'click', target: { closest: () => control }, stopPropagation: () => { stopped = true; }, preventDefault() {} });
+    assert.equal(stopped, false);
+});
+
+await check('demo cards never read or save Always Show, even if the tap guard is bypassed', async () => {
+    const e = environment();
+    const sent = [];
+    e.context.browserAPI.runtime.sendMessage = message => { sent.push(message.type); return Promise.resolve({ success: true, data: [] }); };
+    e.context.createQuickFilterControl = () => ({ element: 'quick', refresh() {}, dispose() {} });
+    let shield = null;
+    e.instance._createAllowlistState = (handle, viewId) => (shield = {
+        handle, viewId, generation: e.instance.generation, element: 'shield', status: 'status', allowed: null, pending: true
+    });
+    e.instance._renderAllowlist = () => {};
+    e.open(rich(), { demo: true, demoCard: { getState: () => ({ allowedUsers: ['example'], settings: {} }), onAction() {} } });
+    assert.equal(shield.allowed, true, 'the shield shows the reader’s real Always Show state');
+    assert.equal(shield.pending, false);
+    await e.instance._setAllowedUser(shield);
+    await e.instance._loadAllowlist(shield);
+    await e.settle();
+    assert.deepEqual(sent, [], 'no SET_ALLOWED_USERS or GET_ALLOWED_USERS from a demo card');
+});
+
 console.log(`Hover loading/data lifecycle checks passed (${groups} groups).`);

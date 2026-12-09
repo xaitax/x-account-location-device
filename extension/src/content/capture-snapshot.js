@@ -3,12 +3,21 @@
  * Quoted posts own their author, content and permalink; none falls back to the
  * enclosing post or the current page URL.
  */
+import { SELECTORS } from '../shared/constants.js';
 import { extractUsername } from '../shared/utils.js';
-import { ownPostId, statusIdOf } from './post-identity.js';
+import { XP_ROLE, xwebNameField } from '../shared/x-layout.js';
+import { ownPostId, statusIdOf, xwebPermalink, QUOTE_CARD_SELECTOR } from './post-identity.js';
 
-const ARTICLE = 'article[data-testid="tweet"]';
-const AUTHOR = '[data-testid="User-Name"]';
-const QUOTE = '[data-testid="quoteTweet"], [role="link"][tabindex="0"]';
+const ARTICLE = SELECTORS.TWEET;
+const AUTHOR = SELECTORS.POST_AUTHOR;
+const QUOTE = QUOTE_CARD_SELECTOR;
+const TEXT = SELECTORS.TWEET_TEXT;
+// The rebuilt app's avatar sits in the author's hover anchor.
+const AVATAR = '[data-testid="Tweet-User-Avatar"] img, .x-avatar img';
+// Post IDs since November 2010 carry their creation time: milliseconds since
+// X's epoch, above the low 22 bits. Older IDs are plain counters.
+const FIRST_TIMED_POST_ID = 29700859247n;
+const X_EPOCH_MS = 1288834974657;
 
 function scopeOf(node, article) {
     for (let current = node; current && current !== article; current = current.parentElement) {
@@ -28,17 +37,33 @@ function unavailable(isQuote) {
         : 'This post could not be identified reliably. Open the post and try again.');
 }
 
+/** The rebuilt app renders no <time>; the post ID carries the creation time. */
+function readXWebIdentity(scope, article, screenName) {
+    const isQuote = scope !== article;
+    const path = xwebPermalink(isQuote ? scope : article);
+    const id = statusIdOf(path);
+    if (!id || (!isQuote && id !== ownPostId(article))) throw unavailable(isQuote);
+    const author = /^\/([a-zA-Z0-9_]{1,15})\/status\//.exec(new URL(path, 'https://x.com').pathname)?.[1];
+    if (author && author.toLowerCase() !== screenName.toLowerCase()) throw unavailable(isQuote);
+    const timed = BigInt(id) >= FIRST_TIMED_POST_ID;
+    return {
+        timestamp: timed ? new Date(Number(BigInt(id) >> 22n) + X_EPOCH_MS).toISOString() : '',
+        tweetUrl: `https://x.com/i/status/${id}`
+    };
+}
+
 function readIdentity(scope, article, screenName) {
+    if (article.hasAttribute(XP_ROLE.POST)) return readXWebIdentity(scope, article, screenName);
     const isQuote = scope !== article;
     const ownId = isQuote ? null : ownPostId(article);
     if (!isQuote && !ownId) throw unavailable(false);
 
     const candidates = [];
     for (const time of scopedNodes(scope, 'time', article)) {
-        if (time.closest('[data-testid="tweetText"]')) continue;
+        if (time.closest(TEXT)) continue;
         const link = time.closest('a[href]');
         if (!link || (!scope.contains(link) && link !== scope)) continue;
-        if (link !== scope && link.querySelector(`${AUTHOR}, [data-testid="tweetText"]`)) continue;
+        if (link !== scope && link.querySelector(`${AUTHOR}, ${TEXT}`)) continue;
         const href = link.getAttribute('href');
         const id = statusIdOf(href);
         if (!id || (!isQuote && id !== ownId)) continue;
@@ -93,14 +118,18 @@ export function extractCaptureSnapshot(article, screenName, sourceAuthor = null)
     const scopedAuthors = scopedNodes(scope, AUTHOR, article);
     if (scopedAuthors.length !== 1 || scopedAuthors[0] !== author) throw unavailable(scope !== article);
     const identity = readIdentity(scope, article, screenName);
-    const name = author.querySelector('a[role="link"] span, [dir="ltr"] span');
-    const texts = scopedNodes(scope, '[data-testid="tweetText"]', article);
+    const name = author.hasAttribute(XP_ROLE.AUTHOR)
+        ? xwebNameField(author)
+        : author.querySelector('a[role="link"] span, [dir="ltr"] span');
+    const texts = scopedNodes(scope, TEXT, article);
     if (texts.length > 1) throw unavailable(scope !== article);
-    const avatar = scopedNodes(scope, '[data-testid="Tweet-User-Avatar"] img', article)[0];
-    const mediaUrls = scopedNodes(scope, '[data-testid="tweetPhoto"] img', article)
+    const avatar = scopedNodes(scope, AVATAR, article)[0];
+    const mediaUrls = scopedNodes(scope, SELECTORS.POST_IMAGE, article)
         .map(image => image.currentSrc || image.src).filter(src => src && !src.includes('emoji'));
     const metric = selector => {
-        const value = scopedNodes(scope, selector, article)[0]?.textContent.trim();
+        const control = scopedNodes(scope, selector, article)[0];
+        // The rebuilt app keeps the visible count apart from a label such as "Views".
+        const value = (control?.querySelector('.x-animated-count-visual') || control)?.textContent.trim();
         return value && value !== '0' ? value : null;
     };
 
@@ -112,9 +141,9 @@ export function extractCaptureSnapshot(article, screenName, sourceAuthor = null)
         tweetText: textWithEmoji(texts[0]),
         mediaUrls: Object.freeze(mediaUrls),
         metrics: Object.freeze({
-            replies: metric('[data-testid="reply"]'),
-            retweets: metric('[data-testid="retweet"]'),
-            likes: metric('[data-testid="like"]'),
+            replies: metric('[data-testid="reply"], [data-engagement-action="reply"]'),
+            retweets: metric('[data-testid="retweet"], [data-engagement-action="retweet"]'),
+            likes: metric('[data-testid="like"], [data-engagement-action="like"]'),
             views: metric('a[href*="/analytics"]')
         })
     });

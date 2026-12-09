@@ -2,7 +2,43 @@
 
 All notable changes to X-Posed will be documented in this file.
 
-## [Unreleased]
+## [5.0.0] - 2026-12-09
+
+X is moving everyone to a rebuilt website, and X-Posed 5.0 works in both the classic and the new design. New account rules catch fresh and default-picture accounts, location filters can skip unverified accounts, and the popup now puts your filters first.
+
+### X’s new design
+
+- **Works in both designs:** X-Posed recognizes which design each tab shows, so there is nothing to switch. Flags, device icons, account cards, quick filters and highlights work in both, including people lists and profile headers, and the **Blocking** link appears in the new sidebar ([#85](https://github.com/xaitax/x-account-location-device/issues/85)).
+- **See which design a tab uses:** The popup shows whether the current tab uses the **New X design** or the **Classic X design**.
+
+### New filters
+
+- **New accounts:** A new **Account age** rule matches accounts that joined X within the number of days you choose, for example the last 30 days ([#90](https://github.com/xaitax/x-account-location-device/issues/90)).
+- **Default profile pictures:** A new **Default profile picture** rule matches accounts that still use X’s default picture, which often marks throwaway or bot accounts. This completes [#56](https://github.com/xaitax/x-account-location-device/issues/56), whose handle part arrived in 4.1.0.
+- **Location filters for verified accounts only:** Turn on **Limit location filters to verified accounts** in **Blocking → Behavior**, and country and region filters match only accounts with a blue, gold or grey checkmark. Everyone else from those places stays visible, and your other filters still apply to every account. Off by default and saved per filter profile ([#92](https://github.com/xaitax/x-account-location-device/issues/92)).
+- **All account rules on one page:** **Blocking → Add filter → Accounts** now holds every account rule and your specific accounts, replacing **Activity & names**. Each rule has its own switch, so you can combine them, for example new accounts and default pictures together, and rules that are on show their setting right there.
+
+The new rules and the verified-only switch read details X already sends, so they make no extra requests. An account whose join date, picture or checkmark isn’t known yet is never filtered by them.
+
+### Improvements
+
+- **A clearer popup:** The popup leads with your filters: how many posts they caught and where most of them came from, Hide or Highlight, and **Manage filters** with how many you’ve saved. Display options, filter behavior and clearing the cache now live only in **Settings**, so the popup fits without scrolling.
+- **A setup guide for new installs:** Five short steps explain the badge and the account card, block countries or whole regions with a tap, and choose Hide or Highlight. Nothing in the guide looks anyone up or posts anything. Existing users can open it from **Setup guide** in the popup or **Settings → About**.
+- **Cleaner filtered conversations:** Hidden posts no longer leave empty rows, gray backgrounds or gaps behind, in timelines and conversations and in both designs. Quoted-post and **Show post** controls stay available ([#86](https://github.com/xaitax/x-account-location-device/issues/86)).
+
+### Fixes
+
+- **Very large filter lists work again:** If one of your lists held more than 10,000 entries before 4.4.0, that update could stop X-Posed from starting, so badges and filters disappeared. Updating brings everything back, with every entry kept. A list above 10,000 entries can still be trimmed and edited, and takes new entries again once it’s below the limit. Backups restore long lists whole.
+- **Flags in Chat again:** X changed how its chat inbox lists names, and flags and device icons stopped appearing there. Inbox rows show them again ([#84](https://github.com/xaitax/x-account-location-device/issues/84)).
+- **Rate limits are detected again:** The popup and Settings show **API OK**, or **API limited** with the minutes until X allows lookups again. Every tab signed in to that X account now waits for X’s reset time instead of running into the limit on its own, and the on-page notice appears once per limit instead of every minute ([#87](https://github.com/xaitax/x-account-location-device/issues/87)).
+
+### Thank you
+
+- **@guitaripod** for the detailed report on X’s new web app in [#85](https://github.com/xaitax/x-account-location-device/issues/85).
+- **@vrboopbop** for requesting default-picture filtering [#56](https://github.com/xaitax/x-account-location-device/issues/56), cleaner filtered rows [#86](https://github.com/xaitax/x-account-location-device/issues/86) and the API indicator [#87](https://github.com/xaitax/x-account-location-device/issues/87).
+- **@i-report-bugs** for suggesting verified-only location filters [#92](https://github.com/xaitax/x-account-location-device/issues/92), and **@fpsantora-commits** for the Chat flags request [#84](https://github.com/xaitax/x-account-location-device/issues/84).
+
+A huge thank you to everyone who donates, tests or shares ideas. The servers behind the community cache cost about **US$200** a month on average. Donations are never required, but they help tremendously.
 
 ## [4.4.0] - 2026-11-08
 

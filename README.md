@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md">Version 4.4</a> ·
+  <a href="CHANGELOG.md">Version 5.0</a> ·
   <a href="#install">Install</a> ·
   <a href="#what-the-badge-shows">Badges</a> ·
   <a href="#account-cards">Account cards</a> ·
@@ -46,9 +46,9 @@ X-Posed is a free, open-source browser extension. It brings the information from
 | Firefox, and Firefox-based browsers such as Zen and LibreWolf | [Firefox Add-ons](https://addons.mozilla.org/en-GB/firefox/addon/x-posed-account-location-devic/) | Firefox 140 or newer |
 | Firefox for Android | [Firefox Add-ons](https://addons.mozilla.org/en-GB/firefox/addon/x-posed-account-location-devic/) | Firefox for Android 142 or newer |
 
-Install it, reload X and browse while signed in. Badges appear as you scroll. To set up your feed, choose **Manage filters** in the extension popup.
+Install it, reload X and browse while signed in. Badges appear as you scroll, in X’s classic design and in the new design X is rolling out, with nothing to switch. A short setup guide opens after installing: it explains the badge and the account card, blocks countries or whole regions with a tap, and lets you choose Hide or Highlight. Open it again anytime from **Setup guide** in the popup or **Settings → About**. To fine-tune your feed later, choose **Manage filters** in the extension popup.
 
-This README describes source version 4.4.0; store updates roll out separately. To run your own build, see [Build from source](#build-from-source).
+This README describes source version 5.0.0; store updates roll out separately. To run your own build, see [Build from source](#build-from-source).
 
 **iPhone and iPad:** the separate [X-Posed Location](https://apps.apple.com/us/app/x-posed-location/id6755918713) app looks up usernames. It isn't the browser extension and doesn't change your timeline.
 
@@ -88,11 +88,11 @@ Hover, click or tap a badge to see what X's **About this account** page knows, w
 
 Choose what to match, then **Hide** matching posts or **Highlight** them with an amber edge. Filters only change what you see. Nobody is blocked, muted or notified on X. Changes apply at once, including to posts already on the page.
 
-Open the editor from **Manage filters** in the popup, **Settings → Blocking**, or the **Blocking** link X-Posed can add to X's sidebar.
+Open the editor from **Manage filters** in the popup, **Settings → Blocking**, or the **Blocking** link X-Posed can add to X's sidebar. Switch between Hide and Highlight right in the popup, under **Matching posts**.
 
 ### Keep different filter profiles
 
-Save named setups for work, personal browsing or anything else. Create, rename or delete them in **Settings → Blocking**. Switch there or under **More controls → Filtering preferences → Filter profile** in the popup; open controls stay in sync.
+Save named setups for work, personal browsing or anything else. Create, rename or delete them in **Settings → Blocking**. Switch there or from the profile menu on the popup's **Your filters** card, which appears once you have a second profile; open controls stay in sync.
 
 Each X account remembers its choice, and any account can use any saved profile. Changes save to the selected profile. Your existing filters become **Default**; appearance preferences and the account cache stay shared.
 
@@ -113,14 +113,13 @@ Turn on **Use device country** to go by the app store an account connects throug
 
 | Filter | Matches |
 | --- | --- |
-| Countries and X regions | The account's reported country or regional label, or the connection's country if you choose |
-| Accounts | Specific accounts by permanent user ID, so handle changes don't matter |
+| Countries and X regions | The account's reported country or regional label, or the connection's country if you choose; optionally only accounts with a checkmark |
+| Accounts | Rules for new accounts, X's default picture, digits in handles and display names, Following and Total posts, plus specific accounts by permanent user ID, so handle changes don't matter |
 | Display name and bio text | Words or phrases, case-insensitive; display-name rules also take emoji |
 | Domains and URLs | Profile websites and bio links: a whole domain, including subdomains, or one exact URL |
 | Account labels | Parody, Commentary, Fan, or the account's grey government or multilateral checkmark |
 | Organization affiliation | An organization name or handle |
 | Post language | The language X assigns to the post text |
-| Activity & names | Minimum Following or Total posts, plus digits in handles and display names |
 | Location warnings | Accounts whose location X marks as possibly inaccurate |
 
 **Always Show** keeps the accounts you choose visible, and an option exempts everyone you follow.
@@ -132,7 +131,7 @@ Turn on **Use device country** to go by the app store an account connects throug
 | A whole region | Region: South Asia, with all 9 countries |
 | Crypto spam | Bio: `airdrop`, `giveaway` · Domain: `t.me` |
 | Engagement bait | Display name: 🚨 · Bio: `follow for follow` · Following: 5,000 or more |
-| Throwaway accounts | Handle digits: 5 or more, in Highlight mode |
+| Throwaway accounts | Account age: newer than 30 days · Default profile picture · Handle digits: 5 or more, in Highlight mode |
 | Friends stay visible | Always Show: accounts I follow |
 
 <details>
@@ -144,6 +143,7 @@ A match on any applicable rule is enough.
 
 - **Regions can include countries.** Expand a region under **Add filter → Regions** to browse its flags. Choose individual countries, or enable **Include countries** to select them all; either action automatically enables the region. Customize the list with individual checkboxes or **All / None**. Existing filters stay label-only until you opt in. Regions can overlap, so excluding a country in one does not override another matching filter. Membership follows [UN M49 geography](https://unstats.un.org/unsd/methodology/m49/) with documented composite groups, not a claim about X's boundaries. Antarctica remains country-only.
 - **Choose the location source.** Enable **Behavior → Use device country when available** to use a country from the connection-source label, falling back to the account location. This affects both flags and country/region filters.
+- **Location filters can skip unverified accounts.** Enable **Behavior → Limit location filters to verified accounts** so country and region filters match only accounts with a blue, gold or grey checkmark. Your other filters still apply to every account.
 - **Always Show takes priority.** Exempt accounts from its tab or their account card. Your own recognized account is exempt too. New installs include `@xaitax` in Always Show; removing it is respected.
 - **Accounts you follow can be exempt too.** Enable **Always Show → Always show accounts I follow**, off by default. It applies as X loads follow status; already-loaded accounts may need a refresh or further browsing. Confirmed followed accounts bypass filters, while unknown status uses normal filtering. No extra requests are made, and **Use profile details** can remain off. Follow status stays in page-session memory, is cleared when the signed-in account changes, and is never uploaded or backed up. Only the preference is included in backups. Quoted authors are checked independently.
 - **Quotes keep their own rules by default.** A matching quoted account can collapse independently, with a **Show quoted post** control and the matching reasons. Language and location-warning filters apply to the enclosing post, not independently to its quoted author.
@@ -153,7 +153,7 @@ A match on any applicable rule is enough.
 
 **Domains and exact URLs.** Under **Add filter → Domains & URLs**, `example.com` matches that site and its subdomains. `example.com/channel` becomes an exact rule for `https://example.com/channel`, not the whole site. An explicit HTTP(S) URL, query or fragment also creates an exact rule. Exact rules preserve the hostname, scheme, path case, trailing slash, query and fragment after standard URL parsing. They do not include child pages. Redirects and short links are not followed; unavailable destinations stay unknown. Bio-text and link filters each have a default-off option to also check self-written **profile location text**, which is separate from X's account-country label.
 
-**Activity & names.** Following and Total posts use counts X already loads, with presets and custom minimums; **5,000 or more** includes exactly 5,000, and unknown counts do not match. Following means accounts followed, not followers. **Handle digits** counts all digits in the actual `@handle` (suggested minimum 5, adjustable from 1 to 15): `@alex1990` has four digits, `@a1b2c3d4e5` has five. **Display-name digits** is a separate rule (suggested 5, adjustable from 1 to 50) that counts decimal digits, including styled and non-Latin digits. Digits in a name and handle are never added together. Turning off **Behavior → Use profile details** leaves the two activity rules saved but inactive; the digit rules keep working.
+**Account rules.** Under **Add filter → Accounts**, every rule has its own switch, and any number can be on at once. **Account age** matches accounts that joined X within the days you choose: 7, 30, 90 or 365, or any number up to 7,300. **Default profile picture** matches accounts that still use X's default picture. Following and Total posts use counts X already loads, with presets and custom minimums; **5,000 or more** includes exactly 5,000, and unknown counts do not match. Following means accounts followed, not followers. **Handle digits** counts all digits in the actual `@handle` (suggested minimum 5, adjustable from 1 to 15): `@alex1990` has four digits, `@a1b2c3d4e5` has five. **Display-name digits** is a separate rule (suggested 5, adjustable from 1 to 50) that counts decimal digits, including styled and non-Latin digits. Digits in a name and handle are never added together. Turning off **Behavior → Use profile details** leaves the two activity rules saved but inactive; the other rules keep working. Accounts whose details aren't known yet are never filtered.
 
 **Location warnings and keyboard shortcut.** Enable **Behavior → Filter accounts with location warnings** to include them in Hide/Highlight. A warning indicates uncertainty, not confirmed VPN use. You can assign **Switch matching posts between Hide and Highlight** in your browser's extension-shortcut settings; no shortcut is assigned by default.
 

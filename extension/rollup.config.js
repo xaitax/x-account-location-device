@@ -80,7 +80,10 @@ const copyPlugin = copy({
         { src: 'src/popup/popup.css', dest: `${outputDir}/popup` },
         // Options
         { src: 'src/options/options.html', dest: `${outputDir}/options` },
-        { src: 'src/options/options.css', dest: `${outputDir}/options` }
+        { src: 'src/options/options.css', dest: `${outputDir}/options` },
+        // Setup guide
+        { src: 'src/welcome/welcome.html', dest: `${outputDir}/welcome` },
+        { src: 'src/welcome/welcome.css', dest: `${outputDir}/welcome` }
     ]
 });
 
@@ -141,6 +144,19 @@ export default [
             file: `${outputDir}/options/options.js`,
             format: 'iife',
             name: 'XPosedOptions',
+            sourcemap: !production,
+            inlineDynamicImports: true
+        },
+        plugins: [...plugins]
+    },
+
+    // Setup guide (opens after a new install, or from the popup and Settings)
+    {
+        input: 'src/welcome/welcome.js',
+        output: {
+            file: `${outputDir}/welcome/welcome.js`,
+            format: 'iife',
+            name: 'XPosedWelcome',
             sourcemap: !production,
             inlineDynamicImports: true
         },

@@ -3,26 +3,30 @@
  * Handles DOM observation, user processing, and caching
  */
 
-import { SELECTORS, CSS_CLASSES, MESSAGE_TYPES, TIMING, canonicalCountry, GOVERNMENT_LABEL, observedAccountId, normalizeAccountId } from '../shared/constants.js';
+import { SELECTORS, qualifySelector, CSS_CLASSES, MESSAGE_TYPES, TIMING, canonicalCountry, GOVERNMENT_LABEL, observedAccountId, normalizeAccountId } from '../shared/constants.js';
 import { extractUsername, findInsertionPoint, getLoggedInUsername, extractTagsFromText, getDeviceCountry } from '../shared/utils.js';
 import { createBadge, findUserCellInsertionPoint, showRateLimitToast } from './ui.js';
 import { LRUCache } from '../shared/lru-cache.js';
 import { getProfile } from './profile-cache.js';
 import { isFollowing } from './following-cache.js';
 import { isFocalTweet, ownPostId, quotedPostId, QUOTE_CARD_SELECTOR, quoteCardOf } from './post-identity.js';
-import { hasGovernmentBadge, VERIFIED_BADGE_SELECTOR } from './government-badge.js';
+import { hasGovernmentBadge, hasVerifiedBadge, VERIFIED_BADGE_SELECTOR } from './verified-badge.js';
+import { getAccountVerification } from '../shared/account-verification.js';
 import { findBlockedDomain, findBlockedExactUrl } from '../shared/domain-utils.js';
 import { createFilterPlaceholder, updateFilterPlaceholder } from './filter-placeholder.js';
 import { createRelatedPostController } from './related-posts.js';
 import { rememberPostRelation } from './post-relations-cache.js';
 import { matchingBlockedRegions } from '../shared/region-membership.js';
 import { captureDisplayName, emojiImageText } from './display-name.js';
+import { createTweetCellVisibility, isPostContextAttribute } from './tweet-cell-visibility.js';
+import { XP_ROLE, isXWebApp, keepBadgeRoom, markXWebRoles, xwebNameField, xwebScreenName } from '../shared/x-layout.js';
 import {
-    ACCOUNT_COUNT_FILTERS, countDisplayNameDigits, countHandleDigits, isAccountCountThreshold, matchesAccountCount
+    ACCOUNT_COUNT_FILTERS, countDisplayNameDigits, isAccountCountThreshold, matchesAccountCount, measureAccountRule
 } from '../shared/account-counts.js';
 
 let filterStatisticsReporter = null;
 let displayNameCounts = new WeakMap();
+const tweetCells = createTweetCellVisibility();
 
 /** The content session owns reporting. Standalone observers perform no messaging. */
 export function setFilterStatisticsReporter(reporter) {
@@ -72,13 +76,18 @@ function resolveAuthorBlockState(element, screenName, info, filters, tweet, isUs
     const profile = settings.profileEnrichment === false ? null : observedProfile;
     const displayName = blockedTags?.size || settings.minDisplayNameDigits > 0
         ? extractDisplayName(element, false, screenName) : undefined;
-    const accountCountReasons = resolveAccountCountReasons(screenName, profile, settings, displayName);
+    const accountCountReasons = resolveAccountCountReasons(screenName, profile, settings, displayName, info);
     if (settings.minDisplayNameDigits > 0) displayNameCounts.set(element, countDisplayNameDigits(displayName));
+    const isBlockedCountry = location !== '' && blockedCountries.has(location);
+    const isBlockedRegion = matchingBlockedRegions(location, blockedRegions, settings.regionCountrySelections).length > 0;
+    // Verified-only location filters read the checkmark X shows next to this name (#92).
+    const locationApplies = settings.locationFiltersVerifiedOnly !== true ||
+        !(isBlockedCountry || isBlockedRegion) || hasVerifiedBadge(element);
     const reasons = resolveBlockReasons({
         isExempt,
         isAccountBlocked: blockedAccounts?.has(observedAccountId(info, observedProfile)) === true,
-        isBlockedCountry: location !== '' && blockedCountries.has(location),
-        isBlockedRegion: matchingBlockedRegions(location, blockedRegions, settings.regionCountrySelections).length > 0,
+        isBlockedCountry: locationApplies && isBlockedCountry,
+        isBlockedRegion: locationApplies && isBlockedRegion,
         isTagBlocked: blockedTags?.size > 0 && hasBlockedTag(displayName, blockedTags),
         isBioBlocked: hasBlockedBio(profile, blockedBioTags, settings),
         isLinkBlocked: hasBlockedLink(profile, blockedLinks, settings),
@@ -97,17 +106,14 @@ function resolveAuthorBlockState(element, screenName, info, filters, tweet, isUs
     };
 }
 
-/** Unknown counts/names never stand in for an observed value. */
-function resolveAccountCountReasons(screenName, profile, settings, displayName) {
+/** Unknown counts, names and join dates never stand in for an observed value. */
+function resolveAccountCountReasons(screenName, profile, settings, displayName, info) {
     const reasons = [];
     for (const rule of ACCOUNT_COUNT_FILTERS) {
         const threshold = settings[rule.key];
         if (!isAccountCountThreshold(threshold, rule.max) || threshold === 0) continue;
-        let count;
-        if (rule.requiresProfile) count = profile?.[rule.profileField];
-        else if (rule.key === 'minHandleDigits') count = countHandleDigits(screenName);
-        else if (rule.key === 'minDisplayNameDigits' && typeof displayName === 'string') count = countDisplayNameDigits(displayName);
-        if (matchesAccountCount(count, threshold)) reasons.push(rule.reason);
+        const count = measureAccountRule(rule, { screenName, profile, displayName, info });
+        if (matchesAccountCount(count, threshold, rule)) reasons.push(rule.reason);
     }
     return reasons;
 }
@@ -238,6 +244,7 @@ function applyBlockState(element, tweet, { isListBlocked, isVpnHidden, highlight
             element.dataset.xQuoteReason = isListBlocked ? reasons[0] || '' : '';
         }
         syncQuotePlaceholder(element, reasons);
+        tweetCells.sync(tweet);
         filterStatisticsReporter?.schedule(tweet);
         // Always report hide:false: the row stays, and the badge is still built so it's
         // already in place inside the card when the reader reveals it.
@@ -266,6 +273,7 @@ function applyBlockState(element, tweet, { isListBlocked, isVpnHidden, highlight
         tweet.classList.toggle('x-tweet-highlighted', highlight);
     }
     element.dataset.xBlock = hide ? 'hide' : (highlight ? 'highlight' : '');
+    tweetCells.sync(tweet);
     filterStatisticsReporter?.schedule(tweet);
 
     return { hide, highlight };
@@ -352,7 +360,7 @@ function isInsideQuoteTweet(element, tweet = element.closest(SELECTORS.TWEET)) {
  * @returns {string|null}
  */
 function getMainTweetLanguage(tweet) {
-    const texts = tweet.querySelectorAll('[data-testid="tweetText"]');
+    const texts = tweet.querySelectorAll(SELECTORS.TWEET_TEXT);
     for (const node of texts) {
         if (!isInsideQuoteTweet(node, tweet)) {
             const lang = node.getAttribute('lang');
@@ -432,18 +440,21 @@ function knownPostVerdict(record, filters) {
     const isLabelBlocked = [...(blockedPcf || [])].some(value => value === GOVERNMENT_LABEL
         ? labels.includes(GOVERNMENT_LABEL)
         : profile?.pcf ? profile.pcf === value : labels.some(label => label.includes(value)));
+    // The parent's rendered header decides; X's account data stands in for an unrendered parent.
+    const verified = typeof record.verified === 'boolean' ? record.verified : getAccountVerification(info?.meta) !== null;
+    const locationApplies = settings.locationFiltersVerifiedOnly !== true || verified;
     const reasons = resolveBlockReasons({
         isExempt: false,
         // Historical parents cannot borrow the current owner's ID through a reused handle.
         isAccountBlocked: authorId !== '' && blockedAccounts?.has(authorId) === true,
-        isBlockedCountry: country !== '' && blockedCountries?.has(country),
-        isBlockedRegion: matchingBlockedRegions(country, blockedRegions, settings.regionCountrySelections).length > 0,
+        isBlockedCountry: locationApplies && country !== '' && blockedCountries?.has(country),
+        isBlockedRegion: locationApplies && matchingBlockedRegions(country, blockedRegions, settings.regionCountrySelections).length > 0,
         isTagBlocked: hasBlockedTag(record.displayName, blockedTags),
         isBioBlocked: hasBlockedBio(profile, blockedBioTags, settings),
         isLinkBlocked: hasBlockedLink(profile, blockedLinks, settings),
         isLabelBlocked,
         isAffiliationBlocked: hasBlockedAffiliation(info?.meta, blockedAffiliations),
-        accountCountReasons: screenName ? resolveAccountCountReasons(screenName, profile, settings, record.displayName) : []
+        accountCountReasons: screenName ? resolveAccountCountReasons(screenName, profile, settings, record.displayName, info) : []
     });
     if (info?.locationAccurate === false && settings.showVpnUsers === false) reasons.push('vpn');
     const language = record.language?.split('-')[0];
@@ -452,7 +463,7 @@ function knownPostVerdict(record, filters) {
 }
 
 function ownTextLanguage(scope, article, card = null) {
-    for (const text of scope.querySelectorAll('[data-testid="tweetText"]')) {
+    for (const text of scope.querySelectorAll(SELECTORS.TWEET_TEXT)) {
         if (text.closest(SELECTORS.TWEET) !== article || quoteCardOf(text, article) !== card) continue;
         return text.getAttribute('lang')?.toLowerCase();
     }
@@ -470,6 +481,7 @@ function renderedPostRecord(element, article) {
     const record = {
         id, author, displayName: extractDisplayName(element, false, author),
         accountLabels: labels.slice(0, 8),
+        verified: hasVerifiedBadge(element),
         language: ownTextLanguage(card || article, article, card)
     };
     // Only a quote's own timestamp establishes this edge. Media/text links and
@@ -517,7 +529,10 @@ const relatedPosts = createRelatedPostController({
     getMainAuthor: getMainAuthorScreenName,
     isExempt: (article, filters) => isFocalTweet(article) ||
         isMainAuthorExempt(article, filters.allowedUsers, filters.settings),
-    onChange: article => filterStatisticsReporter?.schedule(article)
+    onChange: article => {
+        tweetCells.sync(article);
+        filterStatisticsReporter?.schedule(article);
+    }
 });
 
 function syncRelatedPosts(filters, articles = document.querySelectorAll(SELECTORS.TWEET)) {
@@ -570,6 +585,7 @@ function applyLanguageBlock(tweet, blockedLanguages, settings, allowedUsers) {
     } else if (tweet.dataset.xLangBlock) {
         delete tweet.dataset.xLangBlock;
     }
+    tweetCells.sync(tweet);
     filterStatisticsReporter?.schedule(tweet);
 }
 
@@ -662,8 +678,19 @@ function deferElementRetry(element, screenName, retryAt) {
     delete element.dataset.xProcessed;
 }
 
-// Toast cooldown tracking
-let lastRateLimitToastTime = 0;
+// Reset time of the last rate limit this tab announced.
+let announcedRateLimitReset = 0;
+
+/**
+ * Toast each X rate limit once per tab, not on every lookup it blocks; the popup
+ * indicator keeps showing it (#87). A limit ending later than the announced one is new.
+ */
+function announceRateLimit(resetTime, relativeStr) {
+    const reset = Number.isFinite(resetTime) ? resetTime : Date.now() + TIMING.RATE_LIMIT_TOAST_COOLDOWN_MS;
+    if (reset <= announcedRateLimitReset) return;
+    announcedRateLimitReset = reset;
+    showRateLimitToast(relativeStr || 'a few minutes');
+}
 
 // Cleanup functions registry
 export const observerCleanupFunctions = [];
@@ -692,6 +719,14 @@ function extractDisplayName(element, includePresentation = false, screenName = n
         : null;
     const container = ownName || quoteCard || userCell || tweet;
     if (!container) return '';
+
+    // The rebuilt app marks its name owners; their name field is explicit.
+    const xwebOwner = element.closest(`[${XP_ROLE.AUTHOR}], [${XP_ROLE.USER_CELL}]`);
+    if (xwebOwner) {
+        const field = xwebNameField(xwebOwner);
+        const displayName = field ? extractTextWithEmojis(field) : '';
+        return displayName ? result(field, displayName) : '';
+    }
 
     const belongsToAuthor = node => !tweet || !!quoteCard || !isInsideQuoteTweet(node, tweet);
     const isProfileLink = node => {
@@ -1036,6 +1071,9 @@ function hasBlockedTag(displayName, blockedTags) {
  * Extract username from a UserCell element
  */
 export function extractUsernameFromUserCell(userCell) {
+    // The rebuilt app's people rows link to the account they show.
+    if (userCell.hasAttribute(XP_ROLE.USER_CELL)) return xwebScreenName(userCell);
+
     // Method 1: Look for UserAvatar-Container-{username} testid
     const avatarContainer = userCell.querySelector('[data-testid^="UserAvatar-Container-"]');
     if (avatarContainer) {
@@ -1150,7 +1188,7 @@ export function startObserver(isEnabled, processElementSafe, scanPage, debug, ge
     let contextFrame = null;
     let nameFrame = null;
     const pendingNameElements = new Set();
-    const nameOwnerSelector = `${SELECTORS.USERNAME}[data-x-screen-name], ${SELECTORS.USER_CELL}[data-x-screen-name]`;
+    const nameOwnerSelector = qualifySelector(`${SELECTORS.USERNAME}, ${SELECTORS.USER_CELL}`, '[data-x-screen-name]');
     const ownedNameUI = `.${CSS_CLASSES.INFO_BADGE}, .${QUOTE_PLACEHOLDER_CLASS}`;
     const nameRuleActive = filters => isAccountCountThreshold(filters?.settings?.minDisplayNameDigits, 50) &&
         filters.settings.minDisplayNameDigits > 0;
@@ -1232,6 +1270,12 @@ export function startObserver(isEnabled, processElementSafe, scanPage, debug, ge
     observer = new MutationObserver(mutations => {
         if (!isEnabled()) return;
 
+        // In the rebuilt app, mark new posts, authors and people rows before
+        // anything below reads them (see shared/x-layout.js).
+        markAddedXWebRoles(mutations);
+
+        if (tweetCells.releaseMutations(mutations)) scheduleContextRefresh();
+
         // One string compare per batch; only does real work when the path changed.
         checkForNavigation(onNavigate);
         const watchNames = nameRuleActive(getFilters?.() || latestFilterSnapshot);
@@ -1246,9 +1290,9 @@ export function startObserver(isEnabled, processElementSafe, scanPage, debug, ge
             }
             if (mutation.type === 'characterData') continue;
             if (mutation.type === 'attributes') {
-                // Only timestamp anchor hrefs can change an existing post's ID.
-                if (mutation.target.tagName === 'A' && mutation.target.querySelector('time') &&
-                    mutation.target.closest(SELECTORS.TWEET)) scheduleContextRefresh();
+                // A visible row must be rechecked too: for example its language
+                // can change from allowed to filtered without replacing any node.
+                if (isPostContextAttribute(mutation.target, mutation.attributeName)) scheduleContextRefresh();
                 if (mutation.attributeName === 'fill' &&
                     mutation.target.closest(VERIFIED_BADGE_SELECTOR)?.closest(SELECTORS.USERNAME)) {
                     scheduleContextRefresh();
@@ -1312,7 +1356,7 @@ export function startObserver(isEnabled, processElementSafe, scanPage, debug, ge
         characterData: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['href', 'fill', 'alt', 'src']
+        attributeFilter: ['href', 'fill', 'alt', 'src', 'lang', 'datetime', 'data-testid']
     });
 
     // Initial scan
@@ -1337,10 +1381,29 @@ export function startObserver(isEnabled, processElementSafe, scanPage, debug, ge
 }
 
 /**
+ * Rebuilt app: mark roles under added nodes. A handle can also arrive as a text
+ * change on an existing span, which completes an author group rendered earlier.
+ * @param {MutationRecord[]} mutations
+ */
+function markAddedXWebRoles(mutations) {
+    if (!isXWebApp()) return;
+    const roots = [];
+    for (const mutation of mutations) {
+        if (mutation.type === 'childList') {
+            for (const node of mutation.addedNodes) if (node.nodeType === Node.ELEMENT_NODE) roots.push(node);
+        } else if (mutation.type === 'characterData' && mutation.target.parentElement?.matches('span[dir="ltr"]')) {
+            roots.push(mutation.target.parentElement);
+        }
+    }
+    if (roots.length) markXWebRoles(roots);
+}
+
+/**
  * Scan the current page for username elements
  */
 export function scanPage(isEnabled, processElementsBatch, debug) {
     if (!isEnabled()) return;
+    markXWebRoles(document);
 
     // Use cached combined selector for single DOM query (better performance)
     const elements = document.querySelectorAll(COMBINED_USER_SELECTOR);
@@ -1588,6 +1651,7 @@ export async function processElement(element, {
             : findInsertionPoint(element, screenName);
         if (insertionPoint) {
             insertionPoint.target.insertBefore(shimmer, insertionPoint.ref);
+            if (isUserCell && element.hasAttribute?.(XP_ROLE.USER_CELL)) keepBadgeRoom(shimmer);
         }
     }
 
@@ -1651,12 +1715,7 @@ export async function processElement(element, {
                 }
                 
                 console.warn(`⚠️ X-Posed: Rate limited! Resets at ${resetStr}${relativeStr ? ` (in ${relativeStr})` : ''}`);
-                
-                const now = Date.now();
-                if (now - lastRateLimitToastTime > TIMING.RATE_LIMIT_TOAST_COOLDOWN_MS) {
-                    lastRateLimitToastTime = now;
-                    showRateLimitToast(relativeStr || 'a few minutes');
-                }
+                announceRateLimit(resetDate?.getTime(), relativeStr);
             } else if (response?.error) {
                 if (debug) debug(`API error for @${screenName}: ${response.error}`);
             }
@@ -1721,6 +1780,7 @@ function applyAvailableFilters(element, screenName, filters) {
  * Explicitly revealed quotes remain revealed until their element is recycled.
  */
 export function resetProcessedElements(filters) {
+    tweetCells.reset();
     // An already-scheduled pass must not restore the presentation being cleared.
     if (pendingBlockedTweetsUpdate !== null) cancelAnimationFrame(pendingBlockedTweetsUpdate);
     pendingBlockedTweetsUpdate = null;
@@ -2149,6 +2209,7 @@ export function cleanupObservers() {
     displayNameCounts = new WeakMap();
     postContexts = new WeakMap();
     relatedPosts.reset();
+    tweetCells.reset();
     relatedInfoSnapshot = null;
     document.querySelectorAll('[data-x-quote-state]').forEach(el => { delete el.dataset.xQuoteState; });
     document.querySelectorAll(`.${QUOTE_PLACEHOLDER_CLASS}`).forEach(el => el.remove());

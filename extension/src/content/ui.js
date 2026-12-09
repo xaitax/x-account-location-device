@@ -17,6 +17,7 @@ import { showToast, cleanupNotifications } from './notifications.js';
 import { FILTER_SOURCES } from '../shared/filter-registry.js';
 import { createLifecycle } from '../shared/lifecycle.js';
 import { applyBadgeAppearance } from '../shared/badge-appearance.js';
+import { XP_ROLE, keepBadgeRoom, viewerProfileLink, xwebBadgeSlot } from '../shared/x-layout.js';
 
 export { showToast, dismissToast } from './notifications.js';
 
@@ -197,6 +198,9 @@ export function sanitizeText(text) {
  * Find the insertion point for badge in UserCell
  */
 export function findUserCellInsertionPoint(userCell, screenName) {
+    // The rebuilt app's people rows: after the name block, outside its hover trigger.
+    if (userCell.hasAttribute(XP_ROLE.USER_CELL)) return xwebBadgeSlot(userCell);
+
     // X reuses list rows. Drop any previous layout hints before checking the
     // current structure; the scoped styles only apply while a badge is present.
     userCell.querySelectorAll('.x-user-cell-handle-row, .x-user-cell-handle-link, .x-user-cell-handle-meta')
@@ -276,7 +280,7 @@ export function updateBadgeInfo(badge, screenName, info) {
  * @param {string} [displayName] - This author's visible name, extracted before badge insertion.
  * @param {Object|null} [displayNamePresentation] - Local, validated name artwork and font source.
  */
-export function createBadge(element, screenName, info, isUserCell, settings, debug, csrfToken = null, effectiveCountry = null, displayName = '', displayNamePresentation = null, placement = null) {
+export function createBadge(element, screenName, info, isUserCell, settings, debug, csrfToken = null, effectiveCountry = null, displayName = '', displayNamePresentation = null, placement = null, { demo = false, onDemoShare = null, demoCard = null } = {}) {
     const existingBadge = element.querySelector(`.${CSS_CLASSES.INFO_BADGE}`);
     if (existingBadge) {
         updateBadgeInfo(existingBadge, screenName, info);
@@ -386,7 +390,12 @@ export function createBadge(element, screenName, info, isUserCell, settings, deb
         captureBtn.addEventListener('click', e => {
             e.preventDefault();
             e.stopPropagation();
-            
+            // The setup guide's sample badge only explains Share; it never opens X's composer.
+            if (demo) {
+                onDemoShare?.(captureBtn);
+                return;
+            }
+
             const tweet = element.closest(SELECTORS.TWEET);
             if (tweet) {
                 // Dismiss account details before the share sheet takes focus.
@@ -416,6 +425,7 @@ export function createBadge(element, screenName, info, isUserCell, settings, deb
         
     if (insertionPoint) {
         insertionPoint.target.insertBefore(badge, insertionPoint.ref);
+        if (isUserCell && element.hasAttribute?.(XP_ROLE.USER_CELL)) keepBadgeRoom(badge);
         if (debug) debug(`Badge inserted for @${screenName}${isUserCell ? ' (UserCell)' : ''}`);
     } else {
         if (debug) debug(`No insertion point found for @${screenName}${isUserCell ? ' (UserCell)' : ''}`);
@@ -429,7 +439,9 @@ export function createBadge(element, screenName, info, isUserCell, settings, deb
         info,
         getInfo,
         csrfToken,
-        clickToOpen: settings.hovercardTrigger === 'click'
+        clickToOpen: settings.hovercardTrigger === 'click',
+        demo,
+        demoCard
     });
 }
 
@@ -466,7 +478,7 @@ export function injectSidebarLink(settings, debug, blockedCountries, blockedRegi
         if (!nav) {
             const allNavs = document.querySelectorAll(SELECTORS.NAV_ROLE);
             for (const n of allNavs) {
-                if (n.querySelector(SELECTORS.PROFILE_LINK)) {
+                if (viewerProfileLink(n)) {
                     nav = n;
                     break;
                 }
@@ -477,7 +489,7 @@ export function injectSidebarLink(settings, debug, blockedCountries, blockedRegi
             const headers = document.querySelectorAll('header');
             for (const header of headers) {
                 const n = header.querySelector('nav');
-                if (n && n.querySelector(SELECTORS.PROFILE_LINK)) {
+                if (n && viewerProfileLink(n)) {
                     nav = n;
                     break;
                 }
@@ -532,7 +544,7 @@ function observeSidebarChanges(nav, settings, debug, blockedCountries, blockedRe
         if (sidebarModifying) return;
         
         const ourLink = document.getElementById('x-country-blocker-link');
-        const profileLink = nav.querySelector(SELECTORS.PROFILE_LINK);
+        const profileLink = viewerProfileLink(nav);
         
         if (!ourLink && profileLink && sidebarSettings.showSidebarBlockerLink !== false) {
             if (debug) debug('Sidebar link removed, re-injecting...');
@@ -638,7 +650,7 @@ export function syncSidebarSettings(settings, revision) {
 function addBlockerLink(nav, blockedCountries, blockedRegions, sendMessage, MESSAGE_TYPES) {
     if (document.getElementById('x-country-blocker-link')) return;
 
-    const profileLink = nav.querySelector(SELECTORS.PROFILE_LINK);
+    const profileLink = viewerProfileLink(nav);
     if (!profileLink) return;
     
     sidebarModifying = true;
@@ -649,9 +661,16 @@ function addBlockerLink(nav, blockedCountries, blockedRegions, sendMessage, MESS
     link.classList.add('x-blocker-nav-link');
     link.href = '#';
     link.removeAttribute('data-testid');
+    link.removeAttribute('data-status');
     link.removeAttribute('aria-current');
     link.removeAttribute('aria-labelledby');
     link.setAttribute('aria-label', 'Open blocking settings');
+    // The rebuilt app draws an outline and a filled icon per item. Keep the outline
+    // without its name, so the viewer lookup never takes this link for Profile.
+    for (const icon of link.querySelectorAll('svg[data-icon]')) {
+        if (icon.getAttribute('data-icon').endsWith('-fill')) icon.remove();
+        else icon.removeAttribute('data-icon');
+    }
     
     const svg = link.querySelector('svg');
     if (svg) {
@@ -672,8 +691,12 @@ function addBlockerLink(nav, blockedCountries, blockedRegions, sendMessage, MESS
         // mode with !important so it renders as an outline, not a filled blob.
     }
     
+    const label = link.querySelector('[data-label]');
     const textDiv = link.querySelector('[dir="ltr"]');
-    if (textDiv) {
+    if (label) {
+        label.textContent = 'Blocking';
+        label.setAttribute('data-label', 'Blocking');
+    } else if (textDiv) {
         const spans = textDiv.querySelectorAll('span');
         if (spans.length > 0) {
             spans[0].textContent = 'Blocking';

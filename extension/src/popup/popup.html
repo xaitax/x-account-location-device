@@ -12,185 +12,89 @@
     <div class="app">
         <header class="popup-header">
             <div class="brand">
-                <img class="brand-logo" src="../icons/icon64.png" width="32" height="32" alt="">
+                <img class="brand-logo" src="../icons/icon64.png" width="30" height="30" alt="">
                 <div class="brand-copy">
                     <h1>X-Posed</h1>
-                    <span class="version"></span>
+                    <div class="brand-meta">
+                        <span class="version"></span>
+                        <span class="api-status" id="api-status" role="status" hidden>
+                            <span class="api-status-dot" aria-hidden="true"></span>
+                            <span id="api-status-text"></span>
+                        </span>
+                        <span class="x-design" id="x-design" hidden></span>
+                    </div>
                 </div>
             </div>
-            <a class="support-link" href="https://ko-fi.com/M4M61EP5XL" target="_blank" rel="noopener" aria-label="Support X-Posed on Ko-fi">
-                <span class="popup-icon" data-popup-icon="coffee" aria-hidden="true"></span>
-                Support
-            </a>
+            <div class="header-actions">
+                <button class="icon-button" id="btn-options" type="button" aria-label="Open settings" title="Settings">
+                    <span class="popup-icon" data-popup-icon="settings" aria-hidden="true"></span>
+                </button>
+                <span class="toggle" id="power">
+                    <input type="checkbox" id="toggle-enabled" role="switch" aria-label="X-Posed" aria-describedby="extension-status" disabled>
+                    <span class="toggle-track" aria-hidden="true"></span>
+                </span>
+            </div>
         </header>
 
         <main>
-            <section class="extension-state" id="extension-state" data-state="loading" aria-labelledby="extension-status">
-                <span class="state-icon popup-icon" data-popup-icon="power" aria-hidden="true"></span>
-                <div class="state-copy">
-                    <h2 id="extension-status">Loading settings</h2>
-                    <p id="extension-status-description">Checking your preferences.</p>
-                    <button class="retry-button" id="btn-retry-settings" type="button" hidden>Try again</button>
+            <section class="filters-card" id="filters-card" data-state="loading" aria-labelledby="filters-title">
+                <div class="card-head">
+                    <h2 id="filters-title">Your filters</h2>
+                    <div class="profile-host" id="profile-picker-host" hidden></div>
                 </div>
-                <label class="toggle" title="Enable or pause X-Posed">
-                    <input type="checkbox" id="toggle-enabled" aria-label="Enable X-Posed" aria-describedby="extension-status-description" disabled>
-                    <span class="toggle-track" aria-hidden="true"></span>
-                </label>
-            </section>
 
-            <div class="rate-limit-banner" id="rate-limit-banner" role="status" hidden>
-                <span class="popup-icon" data-popup-icon="warn" aria-hidden="true"></span>
-                <div class="rate-limit-content">
-                    <span class="rate-limit-title">Lookups temporarily paused</span>
-                    <span id="rate-limit-time"></span>
-                </div>
-            </div>
-
-            <section class="cache-summary" id="cache-summary" data-mode="loading" aria-labelledby="hero-cap">
-                <div class="cache-overview">
-                    <div class="cache-details">
-                        <h2 class="cache-heading">
-                            <span class="popup-icon" id="cache-kind" data-popup-icon="cloud" aria-hidden="true"></span>
-                            <span id="hero-cap">Account cache</span>
-                        </h2>
-                        <span class="cache-number" id="stat-community">...</span>
-                    </div>
-                    <span class="cache-art" aria-hidden="true">
-                        <span class="cache-art-orbit"></span>
-                        <span class="cache-art-globe" data-popup-icon="globe"></span>
-                    </span>
-                </div>
-                <p class="cache-caption" id="hero-sub">Loading cached account count.</p>
-            </section>
-
-            <div class="primary-actions">
-                <button class="button button-primary" id="btn-blocking" type="button">
-                    <span class="popup-icon" data-popup-icon="shield" aria-hidden="true"></span>
-                    Manage filters
-                </button>
-                <button class="button button-secondary" id="btn-options" type="button">
-                    <span class="popup-icon" data-popup-icon="settings" aria-hidden="true"></span>
-                    All settings
-                </button>
-            </div>
-
-            <fieldset class="quick-controls">
-                <legend>Show on posts</legend>
-                <div class="quick-grid">
-                    <label class="quick-option">
-                        <span>Country flags</span>
-                        <span class="toggle toggle-small">
-                            <input type="checkbox" id="toggle-flags" disabled>
-                            <span class="toggle-track" aria-hidden="true"></span>
-                        </span>
-                    </label>
-                    <label class="quick-option">
-                        <span>Device icons</span>
-                        <span class="toggle toggle-small">
-                            <input type="checkbox" id="toggle-devices" disabled>
-                            <span class="toggle-track" aria-hidden="true"></span>
-                        </span>
-                    </label>
-                </div>
-            </fieldset>
-
-            <details class="more-controls" id="more-controls">
-                <summary>
-                    <span>More controls</span>
-                    <span class="summary-chevron popup-icon" data-popup-icon="chevronRight" aria-hidden="true"></span>
-                </summary>
-                <div class="more-content">
-                    <fieldset class="control-group">
-                        <legend>On-post details</legend>
-                        <label class="control-row">
-                            <span>Location warning icon</span>
-                            <span class="toggle toggle-small">
-                                <input type="checkbox" id="toggle-vpn" disabled>
-                                <span class="toggle-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                        <label class="control-row">
-                            <span>Info icon</span>
-                            <span class="toggle toggle-small">
-                                <input type="checkbox" id="toggle-info-icon" disabled>
-                                <span class="toggle-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                        <label class="control-row">
-                            <span>Share button</span>
-                            <span class="toggle toggle-small">
-                                <input type="checkbox" id="toggle-capture-button" disabled>
-                                <span class="toggle-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                        <label class="control-row">
-                            <span>Open details on click</span>
-                            <span class="toggle toggle-small">
-                                <input type="checkbox" id="toggle-click-details" aria-describedby="click-details-hint" disabled>
-                                <span class="toggle-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                        <p class="control-hint" id="click-details-hint">Turn off to open details on hover. Touch devices always use tap.</p>
-                    </fieldset>
-
-                    <fieldset class="control-group">
-                        <legend>Filtering preferences</legend>
-                        <div id="profile-picker-host"></div>
-                        <label class="control-row">
-                            <span>Use device country</span>
-                            <span class="toggle toggle-small">
-                                <input type="checkbox" id="toggle-flag-device" aria-describedby="device-country-hint" disabled>
-                                <span class="toggle-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                        <p class="control-hint" id="device-country-hint">Use the connected app's country when available. Otherwise, use account location.</p>
-                        <label class="control-row">
-                            <span>Show warned accounts</span>
-                            <span class="toggle toggle-small">
-                                <input type="checkbox" id="toggle-vpn-users" aria-describedby="warned-accounts-hint" disabled>
-                                <span class="toggle-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                        <p class="control-hint" id="warned-accounts-hint">Other saved filters still apply. Turn off to hide or highlight accounts with X location warnings.</p>
-                    </fieldset>
-
-                    <fieldset class="control-group">
-                        <legend>Navigation</legend>
-                        <label class="control-row">
-                            <span>Blocking link in X sidebar</span>
-                            <span class="toggle toggle-small">
-                                <input type="checkbox" id="toggle-sidebar-link" disabled>
-                                <span class="toggle-track" aria-hidden="true"></span>
-                            </span>
-                        </label>
-                    </fieldset>
-
-                    <div class="cache-maintenance">
-                        <button class="clear-cache-button" id="btn-clear-cache" type="button" aria-expanded="false" aria-controls="cache-clear-confirm">
-                            <span class="popup-icon" data-popup-icon="database" aria-hidden="true"></span>
-                            Clear local cache
-                        </button>
-                        <div class="cache-clear-confirm" id="cache-clear-confirm" role="group" aria-labelledby="clear-cache-title" hidden>
-                            <h3 id="clear-cache-title">Clear cached accounts?</h3>
-                            <p>Saved filters and preferences stay unchanged. Account information will load again as you browse.</p>
-                            <div class="confirm-actions">
-                                <button class="button button-danger" id="btn-confirm-clear" type="button">Clear cache</button>
-                                <button class="button button-secondary" id="btn-cancel-clear" type="button">Cancel</button>
-                            </div>
-                        </div>
+                <div class="state-note" id="state-note" hidden>
+                    <span class="state-note-icon popup-icon" data-popup-icon="power" aria-hidden="true"></span>
+                    <div>
+                        <p class="state-note-title" id="extension-status">Loading settings</p>
+                        <p class="state-note-text" id="extension-status-description"></p>
+                        <button class="retry-button" id="btn-retry-settings" type="button" hidden>Try again</button>
                     </div>
                 </div>
-            </details>
+
+                <div class="caught" id="caught">
+                    <p class="caught-total">
+                        <span class="caught-number" id="caught-number">–</span>
+                        <span class="caught-label" id="caught-label">posts caught</span>
+                    </p>
+                    <p class="caught-since" id="caught-since"></p>
+                    <ol class="caught-places" id="caught-places" aria-label="Where most caught posts came from" hidden></ol>
+                </div>
+
+                <div class="blocking-mode-host" id="blocking-mode-host"></div>
+
+                <button class="manage-button" id="btn-blocking" type="button">
+                    <span class="manage-icon popup-icon" data-popup-icon="shield" aria-hidden="true"></span>
+                    <span class="manage-label">Manage filters</span>
+                    <span class="manage-count" id="saved-count"></span>
+                    <span class="manage-chevron popup-icon" data-popup-icon="chevronRight" aria-hidden="true"></span>
+                </button>
+            </section>
+
+            <section class="community" id="cache-summary" data-mode="loading" aria-label="Account cache">
+                <span class="cache-art" aria-hidden="true">
+                    <span class="cache-art-orbit"></span>
+                    <span class="cache-art-globe" data-popup-icon="globe"></span>
+                </span>
+                <p class="community-copy">
+                    <span class="cache-number" id="stat-community">…</span>
+                    <span class="cache-caption" id="hero-sub">Loading cached account count.</span>
+                </p>
+            </section>
 
             <p class="popup-status" id="popup-status" role="status" aria-live="polite" hidden></p>
         </main>
 
         <footer class="popup-footer">
-            <span>Made for a clearer timeline.</span>
             <nav aria-label="Project information">
+                <a href="../welcome/welcome.html" target="_blank" rel="noopener" id="link-guide">Setup guide</a>
                 <a href="https://github.com/xaitax/x-account-location-device" target="_blank" rel="noopener">GitHub</a>
                 <a href="https://github.com/xaitax/x-account-location-device/blob/main/PRIVACY.md" id="link-privacy" target="_blank" rel="noopener">Privacy</a>
             </nav>
+            <a class="support-link" href="https://ko-fi.com/M4M61EP5XL" target="_blank" rel="noopener" aria-label="Support X-Posed on Ko-fi">
+                <span class="popup-icon" data-popup-icon="coffee" aria-hidden="true"></span>
+                Support
+            </a>
         </footer>
     </div>
     <script src="popup.js" type="module"></script>

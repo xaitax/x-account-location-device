@@ -35,7 +35,9 @@ function sameRecord(previous, next) {
     });
 }
 
-/** These two fields are observed in DOM headers, never accepted from page relays. */
+/** These fields are observed in DOM headers, never accepted from page relays. */
+const DOM_EVIDENCE = ['displayName', 'accountLabels', 'verified'];
+
 function domEvidence(record) {
     const evidence = {};
     if (Object.hasOwn(record, 'displayName') && typeof record.displayName === 'string' && record.displayName.length <= 200) {
@@ -45,6 +47,7 @@ function domEvidence(record) {
         record.accountLabels.length <= 8 && record.accountLabels.every(label => typeof label === 'string' && label.length <= 64)) {
         evidence.accountLabels = [...record.accountLabels];
     }
+    if (typeof record.verified === 'boolean') evidence.verified = record.verified;
     return evidence;
 }
 
@@ -54,10 +57,10 @@ function remember(record, includeDomEvidence, changedIds = null) {
     if (!normalized) return false;
     const previous = posts.get(normalized.id);
     const next = mergePostRelation(previous, normalized);
-    // A changed author cannot borrow the old header's name or account labels.
+    // A changed author cannot borrow the old header's name, labels or checkmark.
     const sameAuthor = !normalized.author || !previous?.author || previous.author === normalized.author;
     if (sameAuthor && previous) {
-        for (const key of ['displayName', 'accountLabels']) {
+        for (const key of DOM_EVIDENCE) {
             if (Object.hasOwn(previous, key)) next[key] = previous[key];
         }
     }

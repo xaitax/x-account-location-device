@@ -16,15 +16,56 @@ export function inboxHandle(description, displayName) {
     return match ? match[1].toLowerCase() : null;
 }
 
+/**
+ * An inbox row's display-name element. X describes each row as "Name, @handle,
+ * preview, time", so the name is the first element holding exactly a text
+ * before ", @" (a name may contain ", " itself). Elements are visited in
+ * document order, so a preview repeating the name never wins.
+ * @param {Element|null} row - The row's [data-inbox-row] element.
+ * @param {string|null} description - The row's aria-description.
+ * @returns {Element|null}
+ */
+export function inboxNameElement(row, description) {
+    if (!row || typeof description !== 'string' || description.length > 8192) return null;
+    const names = [];
+    for (let index = description.indexOf(', @'); index > 0 && names.length < 8; index = description.indexOf(', @', index + 1)) {
+        names.push(description.slice(0, index));
+    }
+    if (!names.length) return null;
+    const stack = [...row.children].reverse();
+    for (let visited = 0; stack.length && visited < 512; visited++) {
+        const element = stack.pop();
+        const text = element.textContent.trim();
+        // The innermost holder of the text, not a wrapper around it.
+        if (names.includes(text) && ![...element.children].some(child => child.textContent.trim() === text)) return element;
+        stack.push(...[...element.children].reverse());
+    }
+    return null;
+}
+
+/** The first element holding only text, such as a header's display name. */
+function firstTextLeaf(container) {
+    const stack = container ? [container] : [];
+    for (let visited = 0; stack.length && visited < 128; visited++) {
+        const element = stack.pop();
+        if (!element.firstElementChild && element.textContent.trim()) return element;
+        stack.push(...[...element.children].reverse());
+    }
+    return null;
+}
+
 /** All identity evidence belongs to this native row, never a neighboring chat. */
 function describe(root, viewer, identities) {
     const header = root.getAttribute('data-testid') === 'dm-conversation-header';
     const link = header ? root.querySelector('[data-testid="dm-conversation-username"]')?.closest('a[href]') :
         root.matches('a[href]') ? root : root.querySelector('a[href]');
     if (!link || !root.contains(link)) return null;
-    const nameLine = header ? link.querySelector('[data-testid="dm-conversation-username"]') :
-        link.querySelector('[data-inbox-row] .font-chirp')?.parentElement?.parentElement;
-    const name = header ? nameLine?.querySelector('.font-chirp') : link.querySelector('[data-inbox-row] .font-chirp');
+    // X Chat no longer uses a font class on names; rows describe their name instead.
+    const headerLine = header ? link.querySelector('[data-testid="dm-conversation-username"]') : null;
+    const name = header ? headerLine?.querySelector('.font-chirp') || firstTextLeaf(headerLine) :
+        inboxNameElement(link.querySelector('[data-inbox-row]'), root.getAttribute('aria-description'));
+    // The name and its verified badge share a line; the badge's space is reserved there.
+    const nameLine = header ? headerLine : name?.parentElement;
     const displayName = name?.textContent?.trim();
     if (!name || !nameLine || !displayName || displayName.length > 4096) return null;
     const href = link.getAttribute('href');

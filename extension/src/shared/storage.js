@@ -8,7 +8,7 @@ import { STORAGE_KEYS, CACHE_CONFIG, DEFAULT_SETTINGS, canonicalCountry, affilia
 import { LRUCache } from './lru-cache.js';
 import { normalizeLinkRule } from './domain-utils.js';
 import { FILTER_SOURCES } from './filter-registry.js';
-import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold } from './account-counts.js';
+import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, joinTime } from './account-counts.js';
 import { BADGE_SIZES, normalizeBadgeSize } from './badge-appearance.js';
 import { normalizeRegionCountrySelections, areRegionCountrySelectionsEqual } from './region-membership.js';
 
@@ -188,11 +188,12 @@ class UserCacheStorage {
      * (no `unlimitedStorage` permission), so past about 12.6k accounts every write threw
      * and the cache silently stopped persisting while re-serialising tens of MB a minute.
      *
-     * Keep location, device, accuracy, affiliation, and source freshness/provenance.
-     * The affiliation filter reads `meta.affiliate` / `meta.affiliateUsername`. The
-     * display name, avatar, verification state and the rest stay in memory for this
-     * session and are dropped on write — `partial` tells the hovercard to do a live fetch
-     * rather than render a card with half its fields blank.
+     * Keep location, device, accuracy, affiliation, join date, and source freshness/provenance.
+     * The affiliation filter reads `meta.affiliate` / `meta.affiliateUsername`, and the
+     * account-age filter reads `meta.createdAt`. The display name, avatar, verification
+     * state and the rest stay in memory for this session and are dropped on write —
+     * `partial` tells the hovercard to do a live fetch rather than render a card with
+     * half its fields blank.
      * @param {any} value
      * @returns {any}
      */
@@ -216,6 +217,11 @@ class UserCacheStorage {
             slim.af = value.meta.affiliate?.name || '';
         }
 
+        // X's new design leaves the join date out of its timelines, so the account-age
+        // filter depends on this copy after a restart (#90). Whole seconds: ~15 bytes.
+        const joined = joinTime(value.meta?.createdAt);
+        if (joined !== undefined) slim.c = Math.floor(joined / 1000);
+
         return slim;
     }
 
@@ -227,20 +233,21 @@ class UserCacheStorage {
      * @returns {any}
      */
     static fromPersistedValue(value) {
-        if (!value || typeof value !== 'object' || value.af === undefined) return value;
+        if (!value || typeof value !== 'object' || (value.af === undefined && value.c === undefined)) return value;
 
-        const { af, ...rest } = value;
-        return {
-            ...rest,
-            meta: {
-                // Only the shared subset was persisted, so the hovercard must refetch
-                // rather than render a card missing the name, avatar and verification.
-                partial: true,
-                // Present-but-null is what marks this account as "affiliation checked".
-                affiliateUsername: null,
-                affiliate: af ? { name: af } : null
-            }
-        };
+        const { af, c, ...rest } = value;
+        const joined = Number.isSafeInteger(c) ? joinTime(c * 1000) : undefined;
+        if (af === undefined && joined === undefined) return rest;
+        // Only the shared subset was persisted, so the hovercard must refetch
+        // rather than render a card missing the name, avatar and verification.
+        const meta = { partial: true };
+        if (af !== undefined) {
+            // Present-but-null is what marks this account as "affiliation checked".
+            meta.affiliateUsername = null;
+            meta.affiliate = af ? { name: af } : null;
+        }
+        if (joined !== undefined) meta.createdAt = new Date(joined).toISOString();
+        return { ...rest, meta };
     }
 
     /**

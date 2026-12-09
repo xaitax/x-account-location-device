@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     CHAT_LIMITS, isChatUsersUrl, projectChatIdentities, chatPeerId, profileHandleFromUrl
 } from '../src/shared/chat-data.js';
-import { inboxHandle } from '../src/content/chat-badges.js';
+import { inboxHandle, inboxNameElement } from '../src/content/chat-badges.js';
 
 let passed = 0;
 function check(name, run) {
@@ -156,6 +156,24 @@ check('Inbox authors come from the exact accessibility prefix, never a preview m
     assert.equal(inboxHandle('Alice, @alice_name_too_long, Hello, 2d', 'Alice'), null);
     assert.equal(inboxHandle(null, 'Alice'), null);
     assert.equal(inboxHandle('Alice, @alice, Hello, 2d', ''), null);
+});
+
+check('Inbox rows name their display-name element through the row description', () => {
+    // Structure recorded from X Chat in both web apps (2026-12-08): no font class,
+    // the name is a text-only div beside an optional verified icon, then time and preview.
+    const node = (text, ...children) => ({ text, children, get textContent() {
+        return this.text + this.children.map(child => child.textContent).join('');
+    } });
+    const name = node('Alice, Smith');
+    const nameLine = node('', name, node(''));
+    const preview = node('Alice, Smith');
+    const row = node('', node('', node('')), node('', node('', nameLine, node('2d')), node('', preview)));
+    assert.equal(inboxNameElement(row, 'Alice, Smith, @alice, Hello, 2d'), name,
+        'A name containing ", " still resolves, and the earlier element wins over a matching preview');
+    assert.equal(inboxNameElement(row, 'Bob, @bob, Hello, 2d'), null, 'Another account never borrows the row');
+    assert.equal(inboxNameElement(row, 'Alice, Smith'), null, 'A description without a handle names nothing');
+    assert.equal(inboxNameElement(null, 'Alice, @alice'), null);
+    assert.equal(inboxNameElement(row, null), null);
 });
 
 console.log(`${passed} chat identity checks passed. No network requests made.`);

@@ -5,6 +5,7 @@
  */
 import { DOMAIN_LIMITS, normalizeDomain, normalizeExactUrl, extractDomainHosts, extractExactUrls } from './domain-utils.js';
 import { normalizeAccountId } from './constants.js';
+import { joinTime, isDefaultAvatarUrl } from './account-counts.js';
 
 export const PROFILE_LIMITS = Object.freeze({
     MAX_ENTRIES: 500,
@@ -24,7 +25,8 @@ export const PROFILE_LIMITS = Object.freeze({
 const WIRE_FIELDS = Object.freeze({
     b: 'bio', o: 'location', w: 'websiteHosts', l: 'bioHosts', h: 'locationHosts',
     W: 'websiteUrls', L: 'bioUrls', H: 'locationUrls',
-    p: 'pcf', f: 'followers', g: 'following', t: 'tweets', m: 'media', i: 'userId'
+    p: 'pcf', f: 'followers', g: 'following', t: 'tweets', m: 'media', i: 'userId', c: 'createdAt',
+    a: 'defaultAvatar'
 });
 
 export function isProfileUsername(value) {
@@ -142,6 +144,14 @@ export function projectProfileUser(user) {
         result.l = bioLinks.hosts;
         if (bioLinks.urls !== undefined) result.L = bioLinks.urls;
     }
+    // X's join date, kept as milliseconds. Classic responses carry it in core (formerly
+    // legacy); the new design's timeline data has neither, so lookups provide it there.
+    const createdAt = joinTime(user.core?.created_at ?? user.legacy?.created_at);
+    if (createdAt !== undefined) result.c = createdAt;
+    // Only whether the picture is X's default, never its address.
+    const avatarUrl = user.avatar?.image_url;
+    if (typeof avatarUrl === 'string' && avatarUrl) result.a = isDefaultAvatarUrl(avatarUrl);
+    else if (typeof user.legacy?.default_profile_image === 'boolean') result.a = user.legacy.default_profile_image;
     if (typeof user.parody_commentary_fan_label === 'string') {
         result.p = user.parody_commentary_fan_label.slice(0, 32);
     }

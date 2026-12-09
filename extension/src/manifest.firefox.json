@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "X-Posed: Account Location & Device Info",
-  "version": "4.4.0",
-  "description": "See where X users are located and what devices they use. Country flags & device icons next to every username. Optional geo-blocking.",
+  "name": "X-Posed: Account Location & Country Filter",
+  "version": "5.0.0",
+  "description": "See where X (Twitter) accounts are based with country flags. Block countries, regions and new accounts from your feed.",
   
   "icons": {
     "16": "icons/icon16.png",

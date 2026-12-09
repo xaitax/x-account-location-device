@@ -15,6 +15,7 @@ import { BACKUP_FORMAT, prepareBackupImport } from '../shared/backup.js';
 import { createProfileClient, resolveActiveProfileContext } from '../shared/profile-client.js';
 import { createProfilePicker } from '../shared/profile-picker.js';
 import { PROFILE_MESSAGES } from '../shared/profiles.js';
+import { guideUrl } from '../shared/guide-link.js';
 
 const TOGGLES = [
     ['opt-enabled', 'enabled', true],
@@ -101,7 +102,10 @@ async function initialize() {
         slot.replaceChildren(dialogIcon(slot.dataset.settingsIcon, 20));
     }
     elements.version.textContent = VERSION;
-    for (const label of document.querySelectorAll('[data-release-version]')) label.textContent = VERSION;
+    // Release headlines name the feature version (5.0); other labels keep the full one.
+    for (const label of document.querySelectorAll('[data-release-version]')) {
+        label.textContent = label.dataset.releaseVersion === 'short' ? VERSION.split('.').slice(0, 2).join('.') : VERSION;
+    }
     const cacheDays = Math.round(CACHE_CONFIG.EXPIRY_MS / (24 * 60 * 60 * 1000));
     document.getElementById('cache-expiry').textContent = `Up to ${cacheDays} days`;
     for (const [id] of TOGGLES) document.getElementById(id).disabled = true;
@@ -176,8 +180,8 @@ function setupNav() {
             if (item.classList.contains('whats-new-open')) {
                 const { target, blockingTab, blockingEditor: editor, focusId } = item.dataset;
                 if (target === 'panel-blocking' && (blockingTab === 'allowed' ||
-                    (blockingTab === 'behavior' && focusId === 'x-g-behavior-hideRelatedPosts') ||
-                    (blockingTab === 'add' && ['accountCounts', 'regions'].includes(editor)))) {
+                    (blockingTab === 'behavior' && ['x-g-behavior-hideRelatedPosts', 'x-g-behavior-locationFiltersVerifiedOnly'].includes(focusId)) ||
+                    (blockingTab === 'add' && ['accounts', 'accountCounts', 'regions'].includes(editor)))) {
                     pendingReleaseNavigation = { target, tab: blockingTab, editor: blockingTab === 'add' ? editor : null, focusId };
                 } else if (target === 'panel-display' && focusId === 'opt-badge-size') {
                     pendingReleaseNavigation = { target, focusId };
@@ -443,6 +447,11 @@ async function watchCloudStats() {
 }
 
 function setupEventListeners() {
+    // The setup guide edits the profile shown here, like the popup's own link.
+    document.getElementById('link-guide-settings')?.addEventListener('click', event => {
+        event.preventDefault();
+        void browserAPI.tabs.create({ url: guideUrl(browserAPI, profileClient.state) });
+    });
     for (const button of document.querySelectorAll('[data-copy-address]')) {
         button.addEventListener('click', async () => {
             if (button.disabled) return;

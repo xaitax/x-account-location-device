@@ -103,6 +103,51 @@
     max-inline-size: 100%;
     row-gap: 4px;
 }
+
+/* Rebuilt web app (shared/x-layout.js): the badge sits right after X's hover anchor,
+   which opens a profile card for anything inside it. X's middot group puts a "·"
+   before every later item; the time keeps its own, the badge gets none. */
+[data-xp-author] > :is(.x-info-badge, .x-flag-shimmer) {
+    flex-shrink: 0;
+    align-self: center;
+}
+[data-xp-author] > :is(.x-info-badge, .x-flag-shimmer)::before {
+    content: none !important;
+    display: none !important;
+}
+/* An opened post's author row spreads X's buttons to the far side. */
+[data-xp-author]:not(.x-middot-group) > :is(.x-info-badge, .x-flag-shimmer) {
+    margin-inline-end: auto;
+}
+/* People rows. X's profile-card trigger wraps both the name line and the handle line,
+   and anything inside it opens that card, so the badge stays outside it, beside the
+   name block. Where anchor positioning exists, the badge is drawn right after the
+   marked "@handle", as in classic X. The handle keeps the badge's measured width
+   (--xp-badge-room, shared/x-layout.js), so a narrow column shortens the handle
+   instead of the name. */
+[data-xp-user-cell] :is(.x-info-badge, .x-flag-shimmer) {
+    flex-shrink: 0;
+    align-self: center;
+    margin-inline-end: auto;
+}
+@supports (anchor-name: --xp-handle) {
+    [data-xp-user-cell]:has([data-xp-handle]) :has(> :is(.x-info-badge, .x-flag-shimmer)) {
+        position: relative;
+    }
+    [data-xp-user-cell]:has(.x-info-badge, .x-flag-shimmer) [data-xp-handle] {
+        anchor-name: --xp-handle;
+        margin-inline-end: calc(var(--xp-badge-room, 0px) + 6px);
+    }
+    [data-xp-user-cell]:has([data-xp-handle]) :is(.x-info-badge, .x-flag-shimmer) {
+        position: absolute;
+        position-anchor: --xp-handle;
+        inset-inline-start: anchor(end);
+        top: anchor(center);
+        translate: 0 -50%;
+        margin: 0;
+        margin-inline-start: 6px;
+    }
+}
 .x-info-badge:hover, .x-info-badge:focus-within {
     background: var(--xp-badge-hover-fill);
     border-color: var(--xp-badge-hover-line);
