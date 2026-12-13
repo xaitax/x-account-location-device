@@ -1,28 +1,12 @@
 /** First-paint and enrichment regressions using the production controller, with no network/browser session. */
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { controllerSource } from './hovercard-fixture.mjs';
 import vm from 'node:vm';
-import { parseAst } from 'rollup/parseAst';
 import { LRUCache } from '../src/shared/lru-cache.js';
 import { CACHE_CONFIG, MESSAGE_TYPES, SELECTORS } from '../src/shared/constants.js';
 import { parseAccountResponse } from '../src/shared/account-response.js';
 import { resolveCardAvatar } from '../src/content/hovercard-avatar.js';
 
-const source = fs.readFileSync(new URL('../src/content/hovercard.js', import.meta.url), 'utf8');
-const declarations = parseAst(source).body.map(node => node.type === 'ExportNamedDeclaration' ? node.declaration : node);
-const helperBoundary = declarations.find(node => node?.type === 'FunctionDeclaration' && node.id.name === 'isSafeHttpsUrl').start;
-const helpers = declarations.filter(node => node?.start < helperBoundary &&
-    ['FunctionDeclaration', 'VariableDeclaration'].includes(node.type));
-const controller = declarations.filter(node =>
-    (node?.type === 'ClassDeclaration' && node.id.name === 'HovercardController') ||
-    (node?.type === 'VariableDeclaration' && node.declarations.some(declaration =>
-        ['TOUCH', 'HOVER_INTENT_MS'].includes(declaration.id.name))));
-assert.equal(controller.length, 3, 'Extract the real controller and delay/device policy');
-for (const name of ['hasRichMetadata', 'metadataObservedAt', 'hasUsableMetadata', 'selectKnownHovercardInfo', 'mergeHovercardInfo']) {
-    assert.ok(helpers.some(node => node.type === 'FunctionDeclaration' && node.id.name === name),
-        `Exercise the production ${name} policy`);
-}
-const production = [...helpers, ...controller].map(node => source.slice(node.start, node.end)).join('\n');
 const epoch = 1800000000000;
 const rich = (timestamp = epoch, overrides = {}) => ({
     ...parseAccountResponse({ data: { user_result_by_screen_name: { result: {
@@ -99,7 +83,7 @@ function environment() {
             requests.push({ message, resolve }); return promise;
         } } }
     });
-    vm.runInContext(production + '\nglobalThis.Controller = HovercardController;', context);
+    vm.runInContext(controllerSource + '\nglobalThis.Controller = HovercardController;', context);
     const instance = new context.Controller();
     instance._createAllowlistState = () => null;
     instance._createImageState = () => ({ pending: false, controller: null, resetTimer: null });

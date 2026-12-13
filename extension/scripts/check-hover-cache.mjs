@@ -6,6 +6,7 @@ import { parseAst } from 'rollup/parseAst';
 import { CACHE_CONFIG, STORAGE_KEYS, affiliationWasChecked } from '../src/shared/constants.js';
 import { parseAccountResponse } from '../src/shared/account-response.js';
 import { accountAgeDays } from '../src/shared/account-counts.js';
+import { LookupMissCache } from '../src/shared/lookup-misses.js';
 
 const originalNow = Date.now;
 const originalSetTimeout = globalThis.setTimeout;
@@ -321,7 +322,7 @@ try {
         assert.equal(cache.set('Another', { location: 'Switzerland', timestamp: null, fromCloud: true }), false);
     });
 
-    const source = fs.readFileSync(new URL('../src/background/service-worker.js', import.meta.url), 'utf8');
+    const source = fs.readFileSync(new URL('../src/background/account-lookups.js', import.meta.url), 'utf8');
     const functions = parseAst(source).body.filter(node => node.type === 'FunctionDeclaration' &&
         ['wantsRicherRecord', '_resolveUserInfo', 'handleFetchHovercardInfo'].includes(node.id.name));
     assert.equal(functions.length, 3, 'Exercise the actual production cloud and hover handlers');
@@ -330,7 +331,7 @@ try {
         const context = vm.createContext({
             userCache: cache, UserCacheStorage, Date, console, affiliationWasChecked,
             settings: { get: () => false }, blockedAffiliations: new Set(),
-            isNotFoundCached: () => false, cacheNotFound: () => {},
+            misses: new LookupMissCache(),
             headersStorage: { clear: async () => {} }, API_ERROR_CODES: {},
             apiClient: { fetchUserInfo: api },
             cloudCache: { isEnabled: () => true, isConfigured: () => true, lookup, contribute }

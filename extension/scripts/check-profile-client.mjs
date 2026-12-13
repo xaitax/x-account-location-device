@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseAst } from 'rollup/parseAst';
+import { needsPostRelations } from '../src/content/post-relations-cache.js';
 import { createProfileClient, mergeProfileSnapshot, resolveProfileContext } from '../src/shared/profile-client.js';
 import { FILTER_SOURCES } from '../src/shared/filter-registry.js';
 import { DEFAULT_SETTINGS, MESSAGE_TYPES, normalizeAccountId } from '../src/shared/constants.js';
@@ -101,6 +102,8 @@ await check('Identity polling does not invalidate its own pending account load',
     const h = harness();
     const pending = h.client.bindAccount('111');
     const generation = h.client.state.generation;
+    assert.equal((await h.client.send({ type: PROFILE_MESSAGES.EXPORT_PROFILES })).code, 'CANCELLED',
+        'Do not produce a backup of Default while resolving another profile');
     await h.client.bindAccount('111');
     await h.client.bindAccount('111');
     assert.equal(h.requests.length, 1);
@@ -482,6 +485,37 @@ await check('An active Options tab without URL permission resolves only its own 
 // Exercise the real content transaction functions without a browser/DOM fixture.
 const content = fs.readFileSync(new URL('../src/content/content-script.js', import.meta.url), 'utf8');
 const nodes = parseAst(content).body;
+await check('One viewer read supplies profile, following and related posts for each mutation batch', async () => {
+    const names = ['setupFollowingListener', 'shouldMonitorViewer', 'syncAccountProfile', 'currentAccountId',
+        'syncFollowingSetting', 'syncPostRelationsSetting'];
+    const code = nodes.filter(node => node.type === 'FunctionDeclaration' && names.includes(node.id.name))
+        .map(node => content.slice(node.start, node.end)).join('\n');
+    let notify, viewer = 'id:111', reads = 0;
+    const seen = [], bindings = [];
+    const current = { listen() {}, add() {}, delay: () => () => {} };
+    const context = { generation: 1 };
+    const configure = (enabled, value) => { assert.ok(enabled); seen.push(value); return context; };
+    const sandbox = { current, document: {}, window: {}, normalizeAccountId, needsPostRelations,
+        isCleanedUp: false, settingsLoaded: true, isEnabled: true, clearFollowing() {},
+        settings: { alwaysShowFollowing: true, hideRelatedPosts: true },
+        readFollowingViewer: () => { reads++; return viewer; },
+        profileClient: { state: { accountId: '111', ready: true }, bindAccount: async id => bindings.push(id) },
+        getFollowingContext: () => context, getPostRelationsContext: () => context,
+        configureFollowing: configure, configurePostRelations: configure,
+        MutationObserver: class { constructor(fn) { notify = fn; } observe() {} }
+    };
+    vm.runInNewContext('let syncFollowingMonitor, nextProfileRetry = 0;\n' + code +
+        '\nsetupFollowingListener(current);', sandbox);
+    notify();
+    viewer = null;
+    notify();
+    viewer = 'id:222';
+    notify();
+    assert.equal(reads, 3);
+    assert.deepEqual(seen, ['id:111', 'id:111', null, null, 'id:222', 'id:222']);
+    assert.deepEqual(bindings, [null, '222']);
+});
+
 const functions = ['currentFilters', 'currentAccountId', 'beginProfileContextChange', 'applyProfileSnapshot'];
 const production = nodes.filter(node => node.type === 'FunctionDeclaration' && functions.includes(node.id.name))
     .map(node => content.slice(node.start, node.end)).join('\n');

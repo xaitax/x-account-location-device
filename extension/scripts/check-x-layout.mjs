@@ -408,7 +408,7 @@ const main = (...children) => {
 
     // X insets each post in a full-width frame inside its list row, and one row can hold a
     // whole conversation. The highlighted post's own frame carries the highlight.
-    const content = readFileSync(new URL('../src/styles/content.css', import.meta.url), 'utf8');
+    const content = readFileSync(new URL('../src/styles/content.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     const highlight = content.slice(content.indexOf('/* Resilient block/highlight'), content.indexOf('/* Quote media reaches'));
     const inRow = `:not([${XP_ROLE.CELL}] *)`;
     const frameRule = `:is([${XP_ROLE.CELL}], [${XP_ROLE.CELL}] div):has(> article[${XP_ROLE.POST}]:is(.x-tweet-highlighted, ` +

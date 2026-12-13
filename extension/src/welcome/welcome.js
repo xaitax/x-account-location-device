@@ -1,9 +1,9 @@
 /**
- * X-Posed setup guide: badge, account card, block countries, hide or highlight, done.
+ * X-Posed setup guide: badge, account card, select countries, hide or highlight, done.
  * Every choice saves at once through the same profile client as Settings and the popup.
  */
 import browserAPI from '../shared/browser-api.js';
-import { MESSAGE_TYPES } from '../shared/constants.js';
+import { MESSAGE_TYPES, featureVersion } from '../shared/constants.js';
 import { createProfileClient, resolveActiveProfileContext } from '../shared/profile-client.js';
 import { dialogIcon } from '../content/dialog-icons.js';
 import { glyph } from '../content/icons.js';
@@ -39,7 +39,7 @@ function render(next) {
 }
 
 function countriesText(total) {
-    return total === 1 ? '1 country blocked' : `${total.toLocaleString()} countries blocked`;
+    return total === 1 ? '1 country selected' : `${total.toLocaleString()} countries selected`;
 }
 
 function renderSave() {
@@ -78,11 +78,11 @@ function renderMode() {
 
 function renderDone() {
     const chips = byId('done-chips');
-    const blocked = document.createElement('span');
-    blocked.textContent = selection.total ? countriesText(selection.total) : 'No countries blocked yet';
+    const selected = document.createElement('span');
+    selected.textContent = selection.total ? countriesText(selection.total) : 'No countries selected yet';
     const mode = document.createElement('span');
-    mode.textContent = snapshot?.settings?.highlightBlockedTweets === true ? 'Highlight mode' : 'Hide mode';
-    chips.replaceChildren(blocked, mode);
+    mode.textContent = snapshot?.settings?.highlightBlockedTweets === true ? 'Default · Highlight' : 'Default · Hide';
+    chips.replaceChildren(selected, mode);
 }
 
 async function saveMode(highlight) {
@@ -174,6 +174,8 @@ async function loadTheme() {
 }
 
 function setupStaticParts() {
+    byId('guide-version').textContent = featureVersion();
+    document.title = 'Welcome to X-Posed ' + featureVersion();
     for (const caption of document.querySelectorAll('[data-sample-caption]')) caption.textContent = sampleCaption();
     mountLegendIcons(byId('badge-legend'));
     for (const item of document.querySelectorAll('.guide-features li[data-icon]')) {

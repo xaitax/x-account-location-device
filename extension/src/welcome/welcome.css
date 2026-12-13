@@ -82,6 +82,7 @@ button { font: inherit; color: inherit; }
     border: 1px solid var(--xp-border); background: var(--xp-surface); color: var(--xp-text);
 }
 .guide-legend-icon img { width: 18px; height: 18px; }
+.guide-country-code { font-size: 11px; font-weight: 700; line-height: 1; }
 .guide-legend li[data-legend="warning"] .guide-legend-icon { color: var(--xp-alert); }
 
 /* The sample post: X's own look, so the real badge sits in its usual place */

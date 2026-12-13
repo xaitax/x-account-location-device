@@ -191,16 +191,18 @@ export function createProfileClient({ transport, onSnapshot = () => {}, onCatalo
 
     function acceptData(type, response) {
         if (!response?.success || response.profileId !== profileId || !current) return;
-        const incoming = clone(current);
-        incoming.revision = response.revision;
-        incoming.globalRevision = response.globalRevision ?? current.globalRevision;
-        if (type === MESSAGE_TYPES.GET_SETTINGS || type === MESSAGE_TYPES.SET_SETTINGS) {
+        const source = filterMessages.get(type);
+        if (!source && type !== MESSAGE_TYPES.GET_SETTINGS && type !== MESSAGE_TYPES.SET_SETTINGS) return;
+        // Only the patched fields change here. publish validates and copies
+        // the complete snapshot before exposing it to subscribers.
+        const incoming = { ...current, filters: { ...current.filters }, revision: response.revision,
+            globalRevision: response.globalRevision ?? current.globalRevision };
+        if (!source) {
             if (!response.data || typeof response.data !== 'object' || Array.isArray(response.data)) return;
             incoming.settings = response.data;
             if (Array.isArray(response.blockedRegions)) incoming.filters.blockedRegions = response.blockedRegions;
         } else {
-            const source = filterMessages.get(type);
-            if (!source || !Array.isArray(response.data)) return;
+            if (!Array.isArray(response.data)) return;
             incoming.filters[source.field] = response.data;
         }
         publish(incoming);
@@ -217,7 +219,7 @@ export function createProfileClient({ transport, onSnapshot = () => {}, onCatalo
         const epoch = generation;
         if (!captured.profileId || (!ready && !supplied)) {
             if (filterMessages.has(message.type) || [MESSAGE_TYPES.GET_SETTINGS, MESSAGE_TYPES.SET_SETTINGS,
-                MESSAGE_TYPES.IMPORT_DATA].includes(message.type)) return cancelled();
+                PROFILE_MESSAGES.EXPORT_PROFILES, MESSAGE_TYPES.IMPORT_DATA].includes(message.type)) return cancelled();
             return transport({ ...message, profileContext: { accountId: captured.accountId, profileId: DEFAULT_PROFILE_ID } });
         }
         const response = await transport({ ...message, profileContext: captured });

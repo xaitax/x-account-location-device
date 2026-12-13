@@ -51,6 +51,7 @@ export function createQuickFilterControl({
     let feedback = '';
     let feedbackTone = '';
     let feedbackKey = null;
+    let removedCountry = null;
     const watched = new WeakSet();
     const container = element('div', 'x-posed-quick-controls x-posed-footer-section');
     const heading = element('div', 'x-posed-footer-section-heading', 'Hide');
@@ -79,6 +80,18 @@ export function createQuickFilterControl({
                 noun: 'account', value: userId, label: `@${handle}`, icon: 'atSign'
             } : null
         };
+    }
+
+    // A second click in the same card can undo removal, but never across profiles or edits.
+    function countryMode(state, target) {
+        if (target?.noun !== 'country') return undefined;
+        if (selected(state, target)) return state.settings?.countryActions?.[target.value];
+        if (removedCountry?.value === target.value &&
+            removedCountry.profileId === state.profileContext?.profileId &&
+            removedCountry.revision === state.stateRevisions?.[MESSAGE_TYPES.BLOCKED_COUNTRIES_UPDATED]) {
+            return removedCountry.mode;
+        }
+        return undefined;
     }
 
     function pendingFor(currentTargets) {
@@ -111,7 +124,10 @@ export function createQuickFilterControl({
         const savedRegions = Array.isArray(state.blockedRegions) ? state.blockedRegions
             : state.blockedRegions instanceof Set ? [...state.blockedRegions] : [];
         const blockedRegions = new Set(savedRegions.map(canonicalCountry));
-        if (heading.textContent !== verb) heading.textContent = verb;
+        const mode = countryMode(state, currentTargets.location);
+        const locationVerb = mode === 'highlight' ? 'Highlight' : mode === 'hide' ? 'Hide' : verb;
+        const title = locationVerb === verb ? verb : 'Filters';
+        if (heading.textContent !== title) heading.textContent = title;
         for (const [kind, control] of controls) {
             const target = currentTargets[kind];
             if (target) watch(writes.get(writeKey(target)));
@@ -121,7 +137,8 @@ export function createQuickFilterControl({
             const regionNames = regions.map(region => REGION_NAMES[region] || formatCountryName(region)).join(', ');
             const covered = !active && regions.length > 0;
             const caption = kind === 'account' ? 'Account' : target?.noun === 'region' ? 'Region' : 'Country';
-            const description = target ? active ? `Remove ${target.noun} filter for ${target.label}` : `${verb} ${target.label}`
+            const actionLabel = kind === 'location' ? locationVerb : verb;
+            const description = target ? active ? `Remove ${target.noun} filter for ${target.label}` : `${actionLabel} ${target.label}`
                 : kind === 'account' ? 'Unavailable. Waiting for a known user ID' : 'Unavailable. No supported location is known';
             const identity = target?.noun === 'account' ? ` Permanent user ID: ${target.value}.` : '';
             control.text.textContent = caption;
@@ -142,7 +159,7 @@ export function createQuickFilterControl({
             else control.button.removeAttribute('aria-busy');
             control.button.removeAttribute('title');
             control.button.dataset.xTooltipHeading = target
-                ? active ? `Remove ${target.noun} filter` : `${verb} ${target.label}`
+                ? active ? `Remove ${target.noun} filter` : `${actionLabel} ${target.label}`
                 : kind === 'account' ? 'Account not identified yet' : 'Location unavailable';
             control.button.dataset.xTooltipDescription = !target
                 ? kind === 'account'
@@ -164,6 +181,14 @@ export function createQuickFilterControl({
             } else if (active && regions.length) {
                 control.button.dataset.xTooltipDescription = `Removes the direct filter for ${target.label}. ` +
                     `${regionNames} still ${regions.length === 1 ? 'applies' : 'apply'} through your region selections.`;
+            }
+            const note = [
+                kind === 'location' && mode ? 'Country action: ' + actionLabel + '.' : '',
+                state.settings?.repliesOnly ? 'Only replies in open threads are filtered.' : ''
+            ].filter(Boolean).join(' ');
+            if (note) {
+                control.button.dataset.xTooltipDescription += ' ' + note;
+                control.button.setAttribute('aria-label', control.button.getAttribute('aria-label') + ' ' + note);
             }
             const icon = target?.icon || (kind === 'account' ? 'atSign' : 'globe');
             if (control.iconName !== icon) {
@@ -203,6 +228,7 @@ export function createQuickFilterControl({
         const target = currentTargets[kind];
         if (!target) return;
         const action = selected(state, target) ? 'remove' : 'add';
+        const mode = countryMode(state, target);
         const key = writeKey(target);
         const sameTarget = () => {
             const current = targets(readState())[kind];
@@ -215,7 +241,8 @@ export function createQuickFilterControl({
         // Deferring invocation one microtask publishes the shared guard first, even
         // if a transport calls back synchronously or another card opens immediately.
         const operation = Promise.resolve().then(() => sendMessage({
-            type: target.type, payload: { action, [target.key]: target.value }
+            type: target.type, payload: { action, [target.key]: target.value,
+                ...(action === 'add' && mode ? { countryMode: mode } : {}) }
         })).finally(() => {
             // Subscribers must see the guard cleared before their settle refresh.
             if (writes.get(key) === operation) writes.delete(key);
@@ -229,6 +256,11 @@ export function createQuickFilterControl({
                 throw new Error('The filter change was not saved.');
             }
             if (!alive() || !sameTarget()) return;
+            if (target.noun === 'country') {
+                removedCountry = action === 'remove' && mode ? {
+                    value: target.value, mode, profileId: state.profileContext?.profileId, revision: response.revision
+                } : null;
+            }
             feedback = `${target.noun.charAt(0).toUpperCase() + target.noun.slice(1)} filter ${action === 'add' ? 'added' : 'removed'}.`;
             feedbackTone = 'success';
             feedbackKey = key;

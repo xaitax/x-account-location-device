@@ -4,12 +4,10 @@
  * Run with `npm run check:account-rules`; no browser, network or dependencies.
  */
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-import { parseAst } from 'rollup/parseAst';
+import { resolveAuthorReasons } from '../src/content/filter-engine.js';
 import { DEFAULT_SETTINGS } from '../src/shared/constants.js';
 import {
-    ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule, accountAgeDays, isDefaultAvatarUrl
+    ACCOUNT_COUNT_FILTERS, matchesAccountCount, measureAccountRule, accountAgeDays, isDefaultAvatarUrl
 } from '../src/shared/account-counts.js';
 import { projectProfileUser, profilePatchFromWire } from '../src/shared/profile-data.js';
 import { setProfile, getProfile, clearProfiles } from '../src/content/profile-cache.js';
@@ -23,16 +21,6 @@ function check(name, action) {
     console.log(`✓ ${name}`);
 }
 
-function productionDeclarations(path, names) {
-    const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-    const declarations = parseAst(source).body.map(node => node.type === 'ExportNamedDeclaration' ? node.declaration : node);
-    return names.map(name => {
-        const declaration = declarations.find(node => node?.type === 'FunctionDeclaration' && node.id.name === name);
-        assert.ok(declaration, `Exercise the actual production ${name} declaration`);
-        return source.slice(declaration.start, declaration.end);
-    }).join('\n');
-}
-
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.now();
 const ago = days => new Date(NOW - days * DAY).toISOString();
@@ -41,11 +29,8 @@ const avatarRule = ACCOUNT_COUNT_FILTERS.find(rule => rule.key === 'defaultAvata
 const DEFAULT_AVATAR = 'https://abs.twimg.com/sticky/default_profile_images/default_profile_normal.png';
 const OWN_AVATAR = 'https://pbs.twimg.com/profile_images/1683325380441128960/yRsRRjGO_normal.jpg';
 
-const verdicts = vm.createContext({ ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule });
-vm.runInContext(`${productionDeclarations('../src/content/observer.js', ['resolveAccountCountReasons'])}
-globalThis.resolveAccountCountReasons = resolveAccountCountReasons;`, verdicts);
 const reasons = (settings, { screenName = 'someone', profile = null, displayName = 'Someone', info = null } = {}) =>
-    Array.from(verdicts.resolveAccountCountReasons(screenName, profile, { ...DEFAULT_SETTINGS, ...settings }, displayName, info));
+    resolveAuthorReasons({ screenName, profile, displayName, info }, { settings: { ...DEFAULT_SETTINGS, ...settings } });
 
 check('Account age is a saved rule that starts off (#90)', () => {
     assert.ok(ageRule, 'The rule exists');

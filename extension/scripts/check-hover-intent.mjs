@@ -4,26 +4,11 @@
  * Run with node scripts/check-hover-intent.mjs.
  */
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { controllerSource } from './hovercard-fixture.mjs';
 import vm from 'node:vm';
-import { parseAst } from 'rollup/parseAst';
 import { LRUCache } from '../src/shared/lru-cache.js';
 import { CACHE_CONFIG } from '../src/shared/constants.js';
 import { resolveCardAvatar } from '../src/content/hovercard-avatar.js';
-
-const source = fs.readFileSync(new URL('../src/content/hovercard.js', import.meta.url), 'utf8');
-const ast = parseAst(source).body;
-const declarations = ast.filter(node =>
-    (node.type === 'ClassDeclaration' && node.id.name === 'HovercardController') ||
-    (node.type === 'VariableDeclaration' && node.declarations.some(declaration =>
-        ['TOUCH', 'HOVER_INTENT_MS'].includes(declaration.id.name))));
-assert.equal(declarations.length, 3, 'Test the production controller and its actual hover delay');
-// Retain the production data-selection helpers used by show(), rather than
-// replacing the new first-paint policy with another mock implementation.
-const helperBoundary = ast.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'isSafeHttpsUrl').start;
-const helpers = ast.map(node => node.type === 'ExportNamedDeclaration' ? node.declaration : node)
-    .filter(node => node?.start < helperBoundary && ['FunctionDeclaration', 'VariableDeclaration'].includes(node.type));
-const controllerSource = [...helpers, ...declarations].map(node => source.slice(node.start, node.end)).join('\n');
 
 class EventTargetDouble {
     constructor() { this.listeners = new Map(); }

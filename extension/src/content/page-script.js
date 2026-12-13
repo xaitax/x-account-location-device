@@ -8,6 +8,7 @@
  */
 
 import { PacedLookupQueue, readRateLimitReset } from '../shared/request-policy.js';
+import { LookupMissCache } from '../shared/lookup-misses.js';
 import { PROFILE_LIMITS, isProfileUsername, projectProfileUser, mergeProjectedProfile, profileSignature } from '../shared/profile-data.js';
 import { parseAccountResponse } from '../shared/account-response.js';
 import { FOLLOWING_LIMITS, isFollowingHandle, projectFollowingUser, readFollowingViewer } from '../shared/following-data.js';
@@ -59,6 +60,8 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         maxConcurrent: API_CONFIG.MAX_CONCURRENT
     });
     const pendingLookups = new Map();
+    // Also covers unidentified viewers and service worker restarts.
+    const lookupMisses = new LookupMissCache();
 
     // Never collect profile text before the content script has loaded the user's
     // preference. Its ready/settings handshake enables passive harvesting explicitly.
@@ -387,6 +390,7 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
 
     window.addEventListener(EVENT_RESET_HEADERS, () => {
         lookupGeneration++;
+        lookupMisses.clear();
         headersCaptured = false;
         capturedHeaders = null;
         debugLog('🔄 X-Posed: Headers reset - waiting for next API request');
@@ -415,6 +419,8 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
             if (request.viewer && request.viewer !== viewer) {
                 throw Object.assign(new Error('Account changed before lookup'), { code: 'CANCELLED' });
             }
+            const miss = lookupMisses.get(viewer, screenName);
+            if (miss) throw Object.assign(new Error('Account lookup deferred'), miss);
             const fullMetadata = request.fullMetadata === true;
             const key = `${viewer || ''}:${generation}:${screenName.toLowerCase()}:${fullMetadata ? 'full' : 'basic'}`;
             if (!pendingLookups.has(key)) {
@@ -451,6 +457,14 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
                         throw Object.assign(new Error('Account changed during lookup'), { code: 'CANCELLED' });
                     }
                     return parseAccountResponse(body, screenName, { fullMetadata });
+                }).catch(error => {
+                    if (lookupGeneration !== generation || readFollowingViewer() !== viewer) {
+                        throw Object.assign(new Error('Account changed during lookup'), { code: 'CANCELLED' });
+                    }
+                    if (error instanceof SyntaxError) error.code = 'PARSE_ERROR';
+                    const failure = lookupMisses.record(viewer, screenName, error);
+                    if (failure) error.retryAfter = failure.retryAfter;
+                    throw error;
                 }).finally(() => { pendingLookups.delete(key); });
                 pendingLookups.set(key, pending);
             }

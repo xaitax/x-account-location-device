@@ -1,5 +1,5 @@
 /** Named filtering setups. Appearance, credentials and public account data stay global. */
-import { DEFAULT_SETTINGS, canonicalCountry, normalizeAccountId } from './constants.js';
+import { DEFAULT_SETTINGS, COUNTRY_FLAGS, canonicalCountry, normalizeAccountId } from './constants.js';
 import { FILTER_SOURCES } from './filter-registry.js';
 import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold } from './account-counts.js';
 import { normalizeLinkRule } from './domain-utils.js';
@@ -19,7 +19,7 @@ export const DEFAULT_PROFILE_ID = 'default';
 export const PROFILE_STORAGE_KEY = 'x_filter_profiles_v1';
 export const PROFILE_LIMITS = Object.freeze({ MAX_PROFILES: 50, MAX_NAME_LENGTH: 40, MAX_RULES: 10000, MAX_BYTES: 4 * 1024 * 1024 });
 export const PROFILE_SETTING_KEYS = Object.freeze([
-    'showVpnUsers', 'alwaysShowFollowing', 'hideRelatedPosts', 'regionCountrySelections', 'locationFiltersVerifiedOnly',
+    'showVpnUsers', 'alwaysShowFollowing', 'repliesOnly', 'hideRelatedPosts', 'regionCountrySelections', 'countryActions', 'locationFiltersVerifiedOnly',
     'bioTagsMatchLocation', 'linksMatchLocation', 'minFollowing', 'minPosts',
     'minHandleDigits', 'minDisplayNameDigits', 'maxAccountAgeDays', 'defaultAvatar', 'highlightBlockedTweets', 'highlightInLists'
 ]);
@@ -35,6 +35,24 @@ export function profileName(value) {
     return name;
 }
 
+/** A missing country inherits the profile mode. Only explicit choices are saved. */
+export function normalizeCountryActions(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+        throw new TypeError('Invalid country actions.');
+    }
+    const result = {};
+    for (const [name, action] of Object.entries(value)) {
+        const key = canonicalCountry(name);
+        if (!Object.hasOwn(COUNTRY_FLAGS, key) || !['hide', 'highlight'].includes(action) ||
+            (Object.hasOwn(result, key) && result[key] !== action)) {
+            throw new TypeError('Invalid country action.');
+        }
+        result[key] = action;
+    }
+    return result;
+}
+
 export function profileSettings(value = {}, { partial = false, strict = true } = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid profile settings.');
     const result = {};
@@ -43,6 +61,7 @@ export function profileSettings(value = {}, { partial = false, strict = true } =
         let setting = Object.hasOwn(value, key) ? value[key] : DEFAULT_SETTINGS[key];
         try {
             if (key === 'regionCountrySelections') setting = normalizeRegionCountrySelections(setting, { strict: true });
+            else if (key === 'countryActions') setting = normalizeCountryActions(setting);
             else {
                 const count = ACCOUNT_COUNT_FILTERS.find(rule => rule.key === key);
                 if (count ? !isAccountCountThreshold(setting, count.max) : typeof setting !== 'boolean') {
@@ -126,7 +145,12 @@ export function normalizeProfilesBackup(value) {
         const key = name.toLowerCase();
         if (names.has(key)) throw new TypeError('Profile names must be unique.');
         ids.add(profile.id); names.add(key);
-        return { id: profile.id, name, settings: profileSettings(profile.settings), filters: profileFilters(profile.filters) };
+        const settings = profileSettings(profile.settings);
+        const filters = profileFilters(profile.filters);
+        if (Object.keys(settings.countryActions).some(key => !filters.blockedCountries.includes(key))) {
+            throw new TypeError('A country action requires a selected country.');
+        }
+        return { id: profile.id, name, settings, filters };
     });
     if (!ids.has(DEFAULT_PROFILE_ID)) throw new TypeError('The Default profile is missing.');
     const accounts = {};

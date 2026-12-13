@@ -1,5 +1,5 @@
 /** Step 3 of the setup guide: popular countries, whole regions and search. */
-import { flagImage } from '../content/icons.js';
+import { flagBesideName } from '../content/icons.js';
 import { formatCountryName } from '../shared/utils.js';
 import { REGION_LIST, REGION_NAMES } from '../shared/constants.js';
 import {
@@ -14,13 +14,6 @@ function element(tag, className, text) {
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
-}
-
-function flag(country) {
-    const image = flagImage(country);
-    // Without X's emoji images the name alone still identifies the country.
-    image?.addEventListener('error', () => image.remove(), { once: true });
-    return image;
 }
 
 function searchIcon() {
@@ -73,7 +66,7 @@ export function mountPicker(container, { send, onStatus = () => {}, announce = (
     function tile(country) {
         const button = element('button', 'guide-tile');
         button.type = 'button';
-        const image = flag(country);
+        const image = flagBesideName(country);
         if (image) button.append(image);
         button.append(element('span', 'guide-tile-name', formatCountryName(country)), element('span', 'guide-tile-note'));
         button.addEventListener('click', () => tap('country', country, button));
@@ -145,7 +138,7 @@ export function mountPicker(container, { send, onStatus = () => {}, announce = (
                 ? tileState(result.key, selection).state : chipState(result.key, selection).state;
             button.dataset.state = state;
             if (result.kind === 'country') {
-                const image = flag(result.key);
+                const image = flagBesideName(result.key);
                 if (image) button.append(image);
             }
             const labels = { on: 'Blocked', via: 'Blocked by region', full: 'Blocked', partial: 'Partly blocked' };

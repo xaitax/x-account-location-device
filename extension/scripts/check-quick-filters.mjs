@@ -3,6 +3,9 @@
  * No browser, account API requests, clipboard writes or account mutations.
  * Run with node scripts/check-quick-filters.mjs.
  */
+import { CHOICES, filterTotal, parseRuleNumber } from '../src/content/filter-catalog.js';
+import { isInPostScope } from '../src/content/related-posts.js';
+import * as filterEngine from '../src/content/filter-engine.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -49,8 +52,8 @@ function nestedProductionDeclaration(path, name) {
 
 const observerSource = productionDeclarations('../src/content/observer.js', [
     'isAuthorExempt', 'shouldHighlightMatches', 'resolveAuthorBlockState',
-    'resolveBlockReasons', 'applyBlockState', 'knownPostVerdict', 'relatedVerdict'
-]);
+    'knownPostVerdict', 'relatedVerdict'
+]) + '\n' + productionDeclarations('../src/content/post-presentation.js', ['applyBlockState']);
 const workerSource = productionDeclarations('../src/background/service-worker.js', [
     'handleGetBlockedSet', 'handleSetBlockedSet'
 ]);
@@ -87,11 +90,9 @@ function environment() {
         knownAuthorInfo: name => info.get(name?.toLowerCase()) || null,
         effectiveCountry: value => value?.location || null,
         extractDisplayName: element => element.name || 'Account Name',
-        hasBlockedTag: (name, tags) => !!name && [...(tags || [])].some(tag => name.toLowerCase().includes(tag.toLowerCase())),
-        hasBlockedBio: () => false, hasBlockedLink: () => false,
-        hasBlockedAccountLabel: () => false, hasBlockedAffiliation: () => false,
+        ...filterEngine, isInPostScope,
         hasVerifiedBadge: element => element.verified === true, getAccountVerification,
-        resolveAccountCountReasons: () => [], displayNameCounts: new WeakMap(),
+        displayNameCounts: new WeakMap(),
         countDisplayNameDigits: value => (value.match(/\d/g) || []).length,
         CSS_CLASSES: { TWEET_BLOCKED: 'x-tweet-blocked' },
         isFocalTweet: value => value?.focal === true,
@@ -318,17 +319,13 @@ await check('Saved-filter totals include account rules once and exclude Always S
     sets.tags.add('Chris');
     sets.allowedUsers.add('alice');
     const settings = { ...DEFAULT_SETTINGS, minPosts: 100 };
-    const context = vm.createContext({ FILTER_SOURCES, ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, sets, settings });
-    const source = ['SOURCES', 'COUNT_SOURCE', 'FILTERS', 'filterValues', 'filterTotal']
-        .map(name => nestedProductionDeclaration('../src/content/graphite-dialog.js', name)).join('\n');
-    vm.runInContext(`${source}\nglobalThis.filterTotal = filterTotal;`, context);
-    assert.equal(context.filterTotal(), 5);
+    assert.equal(filterTotal(sets, settings), 5);
     sets.accounts.delete(ACCOUNT_ID);
-    assert.equal(context.filterTotal(), 4);
+    assert.equal(filterTotal(sets, settings), 4);
     settings.minPosts = 0;
-    assert.equal(context.filterTotal(), 3);
+    assert.equal(filterTotal(sets, settings), 3);
     sets.allowedUsers.add('bob');
-    assert.equal(context.filterTotal(), 3);
+    assert.equal(filterTotal(sets, settings), 3);
 });
 
 await check('Add filter lists account rules under Accounts, counted with specific accounts', () => {
@@ -336,32 +333,26 @@ await check('Add filter lists account rules under Accounts, counted with specifi
     sets.accounts = new Set([ACCOUNT_ID]);
     sets.countries.add('belgium');
     const settings = { ...DEFAULT_SETTINGS, maxAccountAgeDays: 30, defaultAvatar: 1 };
-    const context = vm.createContext({ FILTER_SOURCES, ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, sets, settings });
-    const source = ['SOURCES', 'COUNT_SOURCE', 'FILTERS', 'CHOICES', 'filterValues', 'filterTotal', 'choiceTotal']
-        .map(name => nestedProductionDeclaration('../src/content/graphite-dialog.js', name)).join('\n');
-    vm.runInContext(`${source}\nObject.assign(globalThis, { CHOICES, choiceTotal, filterTotal });`, context);
-    const choice = key => context.CHOICES.find(item => item.key === key);
+    const choice = key => CHOICES.find(item => item.key === key);
     assert.equal(choice('accountCounts'), undefined, 'Account rules have no separate card or source menu entry');
-    assert.equal(context.choiceTotal(choice('accounts')), 3, 'One specific account and two active rules');
-    assert.equal(context.choiceTotal(choice('countries')), 1);
-    assert.equal(context.filterTotal(), 4, 'Each saved filter still counts once');
+    assert.equal(filterTotal(sets, settings, choice('accounts')), 3, 'One specific account and two active rules');
+    assert.equal(filterTotal(sets, settings, choice('countries')), 1);
+    assert.equal(filterTotal(sets, settings), 4, 'Each saved filter still counts once');
     settings.defaultAvatar = 0;
-    assert.equal(context.choiceTotal(choice('accounts')), 2, 'A rule that is off is not counted');
+    assert.equal(filterTotal(sets, settings, choice('accounts')), 2, 'A rule that is off is not counted');
 });
 
 await check('Typed account-rule numbers accept digits or 5,000-style groups within each rule’s range', () => {
-    const context = vm.createContext({ isAccountCountThreshold });
-    vm.runInContext(`${nestedProductionDeclaration('../src/content/graphite-dialog.js', 'parseRuleNumber')}\nglobalThis.parseRuleNumber = parseRuleNumber;`, context);
     const rule = key => ACCOUNT_COUNT_FILTERS.find(item => item.key === key);
-    assert.equal(context.parseRuleNumber('30', rule('maxAccountAgeDays')), 30);
-    assert.equal(context.parseRuleNumber(' 7300 ', rule('maxAccountAgeDays')), 7300);
-    assert.equal(context.parseRuleNumber('5,000', rule('minFollowing')), 5000);
-    assert.equal(context.parseRuleNumber('1,234,567', rule('minFollowing')), 1234567);
-    assert.equal(context.parseRuleNumber('007', rule('minHandleDigits')), 7);
+    assert.equal(parseRuleNumber('30', rule('maxAccountAgeDays')), 30);
+    assert.equal(parseRuleNumber(' 7300 ', rule('maxAccountAgeDays')), 7300);
+    assert.equal(parseRuleNumber('5,000', rule('minFollowing')), 5000);
+    assert.equal(parseRuleNumber('1,234,567', rule('minFollowing')), 1234567);
+    assert.equal(parseRuleNumber('007', rule('minHandleDigits')), 7);
     for (const invalid of ['', '0', '7301', '-5', '3.5', '1e3', '5 000', '50,00', ',500', '5,000,', 'abc', '٣٠', null, undefined, 30]) {
-        assert.equal(context.parseRuleNumber(invalid, rule('maxAccountAgeDays')), undefined, String(invalid));
+        assert.equal(parseRuleNumber(invalid, rule('maxAccountAgeDays')), undefined, String(invalid));
     }
-    assert.equal(context.parseRuleNumber('16', rule('minHandleDigits')), undefined, 'Handles have at most 15 characters');
+    assert.equal(parseRuleNumber('16', rule('minHandleDigits')), undefined, 'Handles have at most 15 characters');
 });
 
 await check('Immutable ID matching follows renamed handles and ignores names or reused old handles', () => {
@@ -828,6 +819,25 @@ await check('Optional native parent IDs survive bounded relay/cache merging with
     assert.equal(getPostRelation('123').authorId, ACCOUNT_ID);
     assert.equal(Object.hasOwn(getPostRelation('789'), 'authorId'), false);
     clearPostRelations();
+});
+
+await check('An immediate undo restores a country action only on the same profile revision', async () => {
+    const e = quickEnvironment({ settings: { repliesOnly: true, countryActions: { belgium: 'highlight' } },
+        filterState: { blockedCountries: ['belgium'], profileContext: { profileId: 'work' },
+            stateRevisions: { [MESSAGE_TYPES.BLOCKED_COUNTRIES_UPDATED]: 1 } } });
+    const button = e.button('location');
+    assert.equal(e.control.heading.textContent, 'Filters');
+    assert.match(button.dataset.xTooltipDescription, /Highlight.*replies/);
+    button.click(); await e.tick();
+    e.state.settings.countryActions = {};
+    button.click(); await e.tick();
+    assert.equal(e.calls[1].payload.countryMode, 'highlight');
+    e.state.settings.countryActions = { belgium: 'highlight' };
+    button.click(); await e.tick();
+    e.state.settings.countryActions = {};
+    e.state.stateRevisions[MESSAGE_TYPES.BLOCKED_COUNTRIES_UPDATED] = 2;
+    button.click(); await e.tick();
+    assert.equal(e.calls[3].payload.countryMode, undefined);
 });
 
 await check('Quick location filters say when only verified accounts are filtered (#92)', () => {

@@ -2,6 +2,28 @@
 
 All notable changes to X-Posed will be documented in this file.
 
+## [5.1.0] - 2026-12-13
+
+X-Posed 5.1 brings major improvements under the hood to make the extension faster, more reliable and easier to maintain.
+
+### New
+
+- Hide posts from some countries and highlight others in the same filter profile ([#99](https://github.com/xaitax/x-account-location-device/issues/99)).
+- Filter only replies under posts you open. Your Home timeline, Lists and the original post stay visible ([#96](https://github.com/xaitax/x-account-location-device/issues/96)).
+- Region badges now show the relevant side of the globe. You can also choose short labels like **SEA** for Southeast Asia in **Settings → Display** ([#91](https://github.com/xaitax/x-account-location-device/issues/91)).
+
+### Fixes
+
+- Country flags and device icons are back in your X Chat inbox.
+- On X’s new timeline, hidden posts no longer leave large blank gaps ([#100](https://github.com/xaitax/x-account-location-device/issues/100)).
+- When X is slow to respond, badges can now appear without you having to scroll away and back.
+- Settings shows your cached account count much faster, especially with thousands of accounts.
+- **Clear Cache** works again after a temporary storage problem.
+
+### Thank you
+
+Thanks to **@Star-Tube** for suggesting different actions by country, **@wahfl2** for the replies-only option, **@rzyw94** for the region badge idea and **@PerrySquared** for reporting gaps on the new timeline.
+
 ## [5.0.0] - 2026-12-09
 
 X is moving everyone to a rebuilt website, and X-Posed 5.0 works in both the classic and the new design. New account rules catch fresh and default-picture accounts, location filters can skip unverified accounts, and the popup now puts your filters first.

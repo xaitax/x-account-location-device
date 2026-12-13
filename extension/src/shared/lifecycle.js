@@ -41,3 +41,19 @@ export function createLifecycle() {
 
     return { get disposed() { return disposed; }, add, listen, delay, dispose };
 }
+
+/** Start once after both DOM readiness and the body are available. */
+export function whenBodyReady(session, start, page = document) {
+    let started = false;
+    const ready = () => {
+        if (session.disposed || started) return;
+        if (!page.body) {
+            session.delay(ready, 100);
+            return;
+        }
+        started = true;
+        start();
+    };
+    if (page.readyState === 'loading') session.listen(page, 'DOMContentLoaded', ready, { once: true });
+    else ready();
+}

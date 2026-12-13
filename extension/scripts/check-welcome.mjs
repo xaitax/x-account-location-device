@@ -9,7 +9,7 @@ import { webcrypto } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { rollup } from 'rollup';
 import { getRegionCountries } from '../src/shared/region-membership.js';
-import { MESSAGE_TYPES } from '../src/shared/constants.js';
+import { MESSAGE_TYPES, STORAGE_KEYS } from '../src/shared/constants.js';
 import { createProfileClient } from '../src/shared/profile-client.js';
 import * as pickerState from '../src/welcome/picker-state.js';
 const { deriveSelection, tileState, chipState, tapCountry, tapRegion, regionCaption, searchLocations } = pickerState;
@@ -156,7 +156,7 @@ const workerBundle = await rollup({ input: fileURLToPath(new URL('../src/backgro
 const { output } = await workerBundle.generate({ format: 'iife', name: 'WorkerUnderTest' });
 await workerBundle.close();
 
-function workerHarness(memory = {}) {
+function workerHarness(memory = {}, version = '5.1.0') {
     const broadcasts = [], created = [];
     const fromJSON = value => vm.runInContext(`JSON.parse(${JSON.stringify(JSON.stringify(value))})`, context);
     const event = { addListener() {} };
@@ -170,14 +170,14 @@ function workerHarness(memory = {}) {
             async remove(keys) { for (const key of [].concat(keys)) delete memory[key]; }
         }, onChanged: event },
         runtime: { onMessage: event, onInstalled: event, onStartup: event, onSuspend: event,
-            getManifest: () => ({ version: '4.4.0' }), getURL: path => 'extension://id/' + path,
+            getManifest: () => ({ version }), getURL: path => 'extension://id/' + path,
             async sendMessage(message) { broadcasts.push(JSON.parse(JSON.stringify(message))); } },
         tabs: { async query() { return []; }, async create(options) { created.push(options); }, async sendMessage() {} }
     };
     const context = vm.createContext({ browser, URL, URLSearchParams, TextEncoder, crypto: webcrypto, Response, Headers,
         AbortController, console: { log() {}, warn() {}, error() {}, debug() {} }, setInterval: () => 1, clearInterval() {},
         setTimeout, clearTimeout, fetch: async () => new Response('{}', { status: 404 }) });
-    vm.runInContext(output[0].code, context);
+    vm.runInContext(output[0].code.replaceAll('__BUILD_VERSION__', version), context);
     return { memory, broadcasts, created, worker: context.WorkerUnderTest,
         send: message => context.WorkerUnderTest.handleMessage(fromJSON(message)) };
 }
@@ -249,7 +249,7 @@ await check('The sample generator keeps the capture date and the post text as X 
     const { execFileSync } = await import('node:child_process');
     const { pathToFileURL } = await import('node:url');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xposed-sample-'));
-    const out = path.join(dir, 'sample-account.js');
+    const out = path.join(dir, 'sample-account.mjs');
     fs.writeFileSync(path.join(dir, 'AboutAccountQuery.json'), JSON.stringify({ data: { user_result_by_screen_name: { result: {
         core: { screen_name: 'elonmusk', name: 'Elon Musk', created_at: '2009-06-02' }, rest_id: '44196397',
         about_profile: { account_based_in: 'United States', source: 'United States App Store', location_accurate: false }
@@ -275,11 +275,28 @@ await check('A new install opens the guide', async () => {
     assert.ok(h.created[0].url.endsWith('welcome/welcome.html'), h.created[0].url);
 });
 
-await check('Updates never open the guide', async () => {
+await check('Updating from 5.0 opens the 5.1 notice once, without replaying setup', async () => {
     const h = workerHarness();
-    await h.worker.handleInstalled({ reason: 'update', previousVersion: '4.3.0' });
-    await h.worker.handleInstalled({ reason: 'update', previousVersion: '4.4.0' });
-    assert.ok(h.created.every(tab => !String(tab.url).includes('welcome/')), JSON.stringify(h.created));
+    await h.worker.handleInstalled({ reason: 'update', previousVersion: '5.0.0' });
+    assert.deepEqual(h.created.map(tab => tab.url), ['extension://id/options/options.html?whats-new=true']);
+    assert.equal(h.memory[STORAGE_KEYS.LAST_VERSION], '5.1.0');
+    assert.equal(h.memory[STORAGE_KEYS.WHATS_NEW_SEEN], false);
+});
+
+await check('An opted-out update leaves the notice in Settings without opening a tab', async () => {
+    const h = workerHarness({ [STORAGE_KEYS.SETTINGS]: { openChangelogOnUpdate: false } });
+    await h.worker.handleInstalled({ reason: 'update', previousVersion: '5.0.0' });
+    assert.deepEqual(h.created, []);
+    assert.equal(h.memory[STORAGE_KEYS.WHATS_NEW_SEEN], false);
+});
+
+await check('Patch updates and reloads leave a dismissed notice closed', async () => {
+    const h = workerHarness({ [STORAGE_KEYS.WHATS_NEW_SEEN]: true }, '5.1.1');
+    for (const previousVersion of ['5.1.0', '5.1.1']) {
+        await h.worker.handleInstalled({ reason: 'update', previousVersion });
+    }
+    assert.deepEqual(h.created, []);
+    assert.equal(h.memory[STORAGE_KEYS.WHATS_NEW_SEEN], true);
 });
 
 await check('The sample account is a real, unedited capture', async () => {

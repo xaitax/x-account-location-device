@@ -5,7 +5,6 @@ export function createBlockingModeControl({ id, settings = {}, revision, onChang
     const element = document.createElement('fieldset');
     element.className = 'xp-blocking-mode';
     const legend = document.createElement('legend');
-    legend.textContent = 'Matching posts';
     const choices = document.createElement('div');
     choices.className = 'xp-blocking-mode-choices';
     const status = document.createElement('p');
@@ -20,6 +19,9 @@ export function createBlockingModeControl({ id, settings = {}, revision, onChang
     const inputs = [];
 
     function render() {
+        const count = Object.keys(committed.countryActions || {}).length;
+        const scope = committed.repliesOnly ? 'Replies only' : count ? 'Default' : 'Matching posts';
+        legend.textContent = count ? scope + ' · ' + count + (count === 1 ? ' country override' : ' country overrides') : scope;
         for (const input of inputs) {
             input.checked = (committed.highlightBlockedTweets === true) === (input.value === 'highlight');
         }

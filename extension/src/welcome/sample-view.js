@@ -10,6 +10,7 @@ import { flagImage, deviceIcon, glyph } from '../content/icons.js';
 import { profilePatchFromWire } from '../shared/profile-data.js';
 import { getAccountVerification } from '../shared/account-verification.js';
 import { DEFAULT_SETTINGS } from '../shared/constants.js';
+import { getCountryCode } from '../shared/utils.js';
 import { SAMPLE_ACCOUNT } from './sample-account.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -40,10 +41,16 @@ export function sampleCaption() {
     return `Example: @${SAMPLE_ACCOUNT.screenName}, as X reported it in ${month}`;
 }
 
+// Keep the sample and its legend in sync when X's flag images are unavailable.
+function showSampleCountryCode(event) {
+    event.currentTarget.replaceWith(element('span', 'guide-country-code', getCountryCode(SAMPLE_ACCOUNT.info.location)));
+}
+
 /** The legend shows the sample account's own flag and device icons. */
 export function mountLegendIcons(list) {
     const info = SAMPLE_ACCOUNT.info;
     const icons = { flag: flagImage(info.location), device: deviceIcon(info.device, 18), warning: glyph('vpn', 18) };
+    icons.flag?.addEventListener('error', showSampleCountryCode, { once: true });
     for (const [key, icon] of Object.entries(icons)) {
         const slot = list.querySelector(`[data-legend="${key}"] .guide-legend-icon`);
         if (slot && icon) slot.replaceChildren(icon);
@@ -125,6 +132,7 @@ export function mountSamplePost(container, { onShareHint = () => {}, demoCard = 
     container.replaceChildren(article);
     container.dataset.glow = 'true';
     const badge = head.querySelector('.x-info-badge');
+    badge?.querySelector('.x-flag img')?.addEventListener('error', showSampleCountryCode, { once: true });
     return {
         badge,
         openCard() {

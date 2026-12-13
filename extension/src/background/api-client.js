@@ -8,7 +8,7 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
 import { sleep } from '../shared/utils.js';
 import browserAPI from '../shared/browser-api.js';
 import { RATE_LIMIT_STORAGE_KEY, readRateLimitReset, withLookupTimeout } from '../shared/request-policy.js';
-import { AccountResponseMismatchError, parseAccountResponse } from '../shared/account-response.js';
+import { parseAccountResponse } from '../shared/account-response.js';
 
 /**
  * API Error with typed error codes
@@ -323,13 +323,15 @@ export class XAPIClient {
         } catch (error) {
             if (error.code === API_ERROR_CODES.TIMEOUT) throw error;
             if (error instanceof APIError) {
-                // Don't retry rate limits, auth errors, or not found
+                // Retry transport failures only. An unusable answer needs a cooldown.
                 if (error.code === API_ERROR_CODES.RATE_LIMITED ||
                     error.code === API_ERROR_CODES.UNAUTHORIZED ||
+                    error.code === API_ERROR_CODES.PARSE_ERROR ||
                     error.code === API_ERROR_CODES.NOT_FOUND) {
                     throw error;
                 }
             }
+            if (error instanceof SyntaxError) throw new APIError('Invalid JSON', API_ERROR_CODES.PARSE_ERROR);
             
             // Retry network errors with exponential backoff
             if (retryCount < API_CONFIG.MAX_RETRIES) {
@@ -409,7 +411,7 @@ export class XAPIClient {
             return parseAccountResponse(data, requestedScreenName);
         } catch (error) {
             // Keep mismatches non-retryable and preserve the existing typed API errors.
-            if (error instanceof AccountResponseMismatchError) {
+            if (error.code === API_ERROR_CODES.NOT_FOUND) {
                 throw new APIError(error.message, API_ERROR_CODES.NOT_FOUND);
             }
             if (error instanceof APIError) throw error;

@@ -448,9 +448,11 @@ export function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const DEVICE_LABELS = { ios: 'iOS', android: 'Android', web: 'Web', unknown: 'Unknown' };
+
 /**
  * Calculate statistics from cache data.
- * @param {Array<{location?: string, device?: string, locationAccurate?: boolean}>} cacheEntries - Array of cache entries
+ * @param {Iterable<{location?: string, device?: string, locationAccurate?: boolean}>} cacheEntries
  * @returns {{
  *   totalUsers: number,
  *   countryCounts: Object<string, number>,
@@ -470,13 +472,8 @@ export function calculateStatistics(cacheEntries) {
         topDevices: []
     };
     
-    if (!cacheEntries || !Array.isArray(cacheEntries)) {
-        return stats;
-    }
-    
-    stats.totalUsers = cacheEntries.length;
-    
-    for (const entry of cacheEntries) {
+    for (const entry of cacheEntries ?? []) {
+        stats.totalUsers++;
         // Count by country
         if (entry.location) {
             const country = entry.location.toLowerCase();
@@ -485,7 +482,7 @@ export function calculateStatistics(cacheEntries) {
         
         // Count by device
         if (entry.device) {
-            const deviceType = getDeviceCategory(entry.device);
+            const deviceType = DEVICE_LABELS[classifyDevice(entry.device)];
             stats.deviceCounts[deviceType] = (stats.deviceCounts[deviceType] || 0) + 1;
         }
         
@@ -495,37 +492,13 @@ export function calculateStatistics(cacheEntries) {
         }
     }
     
-    // Sort and get top countries
-    stats.topCountries = Object.entries(stats.countryCounts)
+    const ranked = (counts, field, limit) => Object.entries(counts)
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 10)
-        .map(([country, count]) => ({
-            country,
-            count,
-            percentage: Math.round((count / stats.totalUsers) * 100)
-        }));
-    
-    // Sort and get device distribution
-    stats.topDevices = Object.entries(stats.deviceCounts)
-        .sort((a, b) => b[1] - a[1])
-        .map(([device, count]) => ({
-            device,
-            count,
-            percentage: Math.round((count / stats.totalUsers) * 100)
-        }));
-    
+        .slice(0, limit)
+        .map(([name, count]) => ({ [field]: name, count, percentage: Math.round(count / stats.totalUsers * 100) }));
+    stats.topCountries = ranked(stats.countryCounts, 'country', 10);
+    stats.topDevices = ranked(stats.deviceCounts, 'device');
     return stats;
-}
-
-/**
- * Get device category from device string.
- * Categories: iOS, Android, Web, Unknown
- * @param {string|null|undefined} deviceString - The device/client string from X API
- * @returns {string} - Device category name
- */
-function getDeviceCategory(deviceString) {
-    const labels = { ios: 'iOS', android: 'Android', web: 'Web', unknown: 'Unknown' };
-    return labels[classifyDevice(deviceString)];
 }
 
 /**

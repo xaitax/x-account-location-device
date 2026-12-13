@@ -14,7 +14,6 @@ import {
     injectSidebarLink,
     removeSidebarLink,
     syncSidebarSettings,
-    createBadge,
     updateBadgeInfo,
     cleanupUI,
     showToast
@@ -23,7 +22,6 @@ import {
 import {
     startObserver,
     scanPage,
-    processElementsBatch,
     processElement,
     createProcessElementSafe,
     updateBlockedTweets,
@@ -35,7 +33,8 @@ import {
     userInfoCache
 } from './observer.js';
 
-import { hovercard, hasNewerObservation } from './hovercard.js';
+import { hovercard } from './hovercard.js';
+import { hasNewerObservation } from '../shared/account-metadata.js';
 import { glyph } from './icons.js';
 import { setProfile, getProfile, clearProfiles, profileCount } from './profile-cache.js';
 import { PROFILE_LIMITS, profilePatchFromWire } from '../shared/profile-data.js';
@@ -43,18 +42,17 @@ import { FOLLOWING_LIMITS, readFollowingViewer } from '../shared/following-data.
 import { configureFollowing, getFollowingContext, mergeFollowingBatch, clearFollowing } from './following-cache.js';
 import { POST_RELATION_LIMITS } from '../shared/post-relations.js';
 import {
-    configurePostRelations, getPostRelationsContext, mergePostRelationsBatch, clearPostRelations
+    configurePostRelations, getPostRelationsContext, mergePostRelationsBatch, clearPostRelations, needsPostRelations
 } from './post-relations-cache.js';
-import { syncModalState, syncModalSettings, syncModalProfile, closeModal } from './modal.js';
+import { isFilteringPage } from './related-posts.js';
+import { syncModalProfile, closeModal } from './modal.js';
 import { cleanupEvidenceCapture } from './evidence-capture.js';
 import { FILTER_SOURCES } from '../shared/filter-registry.js';
-import { createLifecycle } from '../shared/lifecycle.js';
+import { createLifecycle, whenBodyReady } from '../shared/lifecycle.js';
 import { createSnapshotTracker } from '../shared/state-sync.js';
 import { createFilterStatisticsReporter } from './filter-statistics.js';
 import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule } from '../shared/account-counts.js';
-import { areRegionCountrySelectionsEqual } from '../shared/region-membership.js';
-import { createChatBadges } from './chat-badges.js';
-import { captureDisplayName } from './display-name.js';
+import { createChatSession } from './chat-session.js';
 import { createProfileClient } from '../shared/profile-client.js';
 import { PROFILE_MESSAGES, DEFAULT_PROFILE_ID } from '../shared/profiles.js';
 import { xDesignOf } from '../shared/x-design.js';
@@ -69,11 +67,6 @@ const filterSets = Object.fromEntries(FILTER_SOURCES.map(source => [source.field
 let settings = {};
 let settingsLoaded = false;
 const stateSnapshots = createSnapshotTracker();
-const STATE_MUTATION_UPDATES = {
-    [MESSAGE_TYPES.SET_SETTINGS]: MESSAGE_TYPES.SETTINGS_UPDATED,
-    ...Object.fromEntries(FILTER_SOURCES.map(source => [source.set, source.update]))
-};
-const FILTER_UPDATES = new Map(FILTER_SOURCES.map(source => [source.update, source]));
 let csrfToken = null;
 let debugMode = false;
 
@@ -89,7 +82,6 @@ let syncFollowingMonitor = () => {};
 const cancelledResponse = () => ({ success: false, code: 'CANCELLED', error: 'Page session ended' });
 
 // Memoized functions (created once, reused)
-let memoizedProcessElementWithContext = null;
 let memoizedProcessElementSafe = null;
 let memoizedIsEnabledFn = null;
 let memoizedScanPageFn = null;
@@ -136,6 +128,11 @@ function fetchUserInfoViaPage(screenName, { fullMetadata = false } = {}) {
                 if (!changed && result.code === 'RATE_LIMITED' && Number.isFinite(result.retryAfter)) {
                     void sendMessage({ type: MESSAGE_TYPES.REPORT_RATE_LIMIT, payload: { retryAfter: result.retryAfter } });
                 }
+                if (!changed && (result.code === 'NOT_FOUND' || result.code === 'PARSE_ERROR') &&
+                    Number.isFinite(result.retryAfter) && profileClient?.state.accountId) {
+                    void sendMessage({ type: MESSAGE_TYPES.REPORT_LOOKUP_MISS,
+                        payload: { screenName, code: result.code, retryAfter: result.retryAfter } });
+                }
             }
         });
         cancelTimer = current.delay(() => finish({
@@ -159,16 +156,8 @@ async function sendMessage(message) {
     const current = session;
     if (!current || current.disposed) return cancelledResponse();
     try {
-        const response = profileClient ? await profileClient.send(message) : await browserAPI.runtime.sendMessage(message);
-        if (current.disposed) return cancelledResponse();
-        const updateType = STATE_MUTATION_UPDATES[message.type];
-        if (!profileClient && response?.success && updateType) {
-            await handleBackgroundMessage(updateType, response.data, response.revision);
-            if (message.type === MESSAGE_TYPES.SET_SETTINGS && Array.isArray(response.blockedRegions)) {
-                await handleBackgroundMessage(MESSAGE_TYPES.BLOCKED_REGIONS_UPDATED, response.blockedRegions, response.regionsRevision);
-            }
-        }
-        return response;
+        const response = await profileClient.send(message);
+        return current.disposed ? cancelledResponse() : response;
     } catch (error) {
         console.error('Message send error:', error);
         return { success: false, error: error.message, code: 'NETWORK_ERROR' };
@@ -206,14 +195,14 @@ function getCsrfToken() {
  */
 function injectPageScript(current) {
     const scriptUrl = browserAPI.runtime.getURL('page-script.js');
-    
+
     const script = document.createElement('script');
     script.src = scriptUrl;
     current.add(() => script.remove());
     script.onload = function() {
         this.remove();
     };
-    
+
     (document.head || document.documentElement).appendChild(script);
 }
 
@@ -231,7 +220,7 @@ function setupPageScriptListener(current) {
 
         if (!headers) return;
         debug('Headers captured from page script');
-        
+
         const response = await sendMessage({
             type: MESSAGE_TYPES.CAPTURE_HEADERS,
             payload: { headers }
@@ -283,14 +272,13 @@ function currentFilters() {
 }
 
 /** Persist selections only against X's permanent account ID, never its handle. */
-function currentAccountId() {
-    const viewer = readFollowingViewer();
+function currentAccountId(viewer = readFollowingViewer()) {
     return viewer?.startsWith('id:') ? normalizeAccountId(viewer.slice(3)) || null : null;
 }
 
-function syncAccountProfile() {
+function syncAccountProfile(viewer) {
     if (!profileClient || isCleanedUp) return;
-    const accountId = currentAccountId();
+    const accountId = currentAccountId(viewer);
     const state = profileClient.state;
     if (state.accountId === accountId && (state.ready || state.pending || Date.now() < nextProfileRetry)) return;
     nextProfileRetry = Date.now() + 2000;
@@ -300,13 +288,13 @@ function syncAccountProfile() {
 /** Clear old verdicts synchronously before awaiting a different profile/account. */
 function beginProfileContextChange(state) {
     const accountChanged = appliedProfileContext?.accountId !== state.accountId;
-    settings = { ...settings, enabled: false, showVpnUsers: true, hideRelatedPosts: false };
+    settings = { ...settings, enabled: false, showVpnUsers: true, hideRelatedPosts: false, repliesOnly: false };
     settingsLoaded = false;
     isEnabled = false;
     stateSnapshots.reset();
     for (const source of FILTER_SOURCES) filterSets[source.field] = new Set();
     hovercard.resetProfileContext();
-    resetProcessedElements(currentFilters());
+    resetProcessedElements(currentFilters(), accountChanged);
     if (accountChanged) {
         clearFollowing();
         clearPostRelations();
@@ -348,7 +336,7 @@ function applyProfileSnapshot(snapshot, state) {
     syncEnrichmentSetting();
     hovercard.syncFilters();
 
-    const appearanceKeys = ['enabled', 'showFlags', 'flagFromDevice', 'showDevices', 'showVpnIndicator',
+    const appearanceKeys = ['enabled', 'showFlags', 'shortRegionLabels', 'flagFromDevice', 'showDevices', 'showVpnIndicator',
         'showCaptureButton', 'showVpnUsers', 'highlightBlockedTweets', 'showInfoIcon', 'hovercardTrigger',
         'badgeSize', 'showBadgeBackground'];
     const addedAffiliation = [...filterSets.blockedAffiliations].some(value => !previousAffiliations.has(value));
@@ -385,10 +373,11 @@ function syncEnrichmentSetting() {
 }
 
 /** Follow relationships are a separate opt-in, never public profile enrichment. */
-function syncFollowingSetting(force = false) {
+function syncFollowingSetting(force = false, viewer) {
     const enabled = settingsLoaded && isEnabled && !isCleanedUp && settings.alwaysShowFollowing === true;
     const previous = getFollowingContext();
-    const context = configureFollowing(enabled, enabled ? readFollowingViewer() : null);
+    if (enabled && viewer === undefined) viewer = readFollowingViewer();
+    const context = configureFollowing(enabled, enabled ? viewer : null);
     const changed = previous.generation !== context.generation;
     syncFollowingMonitor(shouldMonitorViewer());
     if (changed || force) {
@@ -404,14 +393,15 @@ function syncFollowingSetting(force = false) {
 /** One existing identity monitor serves both independent passive-data preferences. */
 function shouldMonitorViewer() {
     return !isCleanedUp && (profileClient !== null || (settingsLoaded && isEnabled &&
-        (settings.alwaysShowFollowing === true || settings.hideRelatedPosts === true)));
+        (settings.alwaysShowFollowing === true || needsPostRelations(settings))));
 }
 
 /** Public post links stay session-only and cannot inherit a former viewer's context. */
-function syncPostRelationsSetting(force = false) {
-    const enabled = settingsLoaded && isEnabled && !isCleanedUp && settings.hideRelatedPosts === true;
+function syncPostRelationsSetting(force = false, viewer) {
+    const enabled = settingsLoaded && isEnabled && !isCleanedUp && needsPostRelations(settings);
     const previous = getPostRelationsContext();
-    const context = configurePostRelations(enabled, enabled ? readFollowingViewer() : null);
+    if (enabled && viewer === undefined) viewer = readFollowingViewer();
+    const context = configurePostRelations(enabled, enabled ? viewer : null);
     const changed = previous.generation !== context.generation;
     syncFollowingMonitor(shouldMonitorViewer());
     if (changed || force) {
@@ -426,7 +416,7 @@ function syncPostRelationsSetting(force = false) {
 function setupPostRelationsListener(current) {
     current.listen(window, 'x-posed-page-ready', () => syncPostRelationsSetting(true));
     current.listen(window, 'x-posed-post-relations', event => {
-        if (current.disposed || !settingsLoaded || !isEnabled || isCleanedUp || settings.hideRelatedPosts !== true) return;
+        if (current.disposed || !settingsLoaded || !isEnabled || isCleanedUp || !needsPostRelations(settings)) return;
         syncPostRelationsSetting();
         // Decode only bounded primitive batches, then validate/cache by generation.
         if (typeof event.detail !== 'string' || event.detail.length > POST_RELATION_LIMITS.MAX_RELAY_LENGTH) return;
@@ -435,7 +425,7 @@ function setupPostRelationsListener(current) {
         const changed = mergePostRelationsBatch(batch);
         // One parent can affect multiple authors and deeper dependants. The observer
         // coalesces bursts, so this must be a full related-verdict pass, not an ID filter.
-        if (changed.size) updateBlockedTweets(currentFilters());
+        if (changed.size && isFilteringPage(settings)) updateBlockedTweets(currentFilters());
     });
     current.add(clearPostRelations);
 }
@@ -469,9 +459,11 @@ function setupFollowingListener(current) {
     // also happen in another tab, without changing this tab's sidebar at all.
     const checkViewer = () => {
         if (!current.disposed && shouldMonitorViewer()) {
-            syncAccountProfile();
-            syncFollowingSetting();
-            syncPostRelationsSetting();
+            // Share one identity snapshot per mutation batch, including an unknown viewer.
+            const viewer = readFollowingViewer();
+            syncAccountProfile(viewer);
+            syncFollowingSetting(false, viewer);
+            syncPostRelationsSetting(false, viewer);
         }
     };
     const watchSidebar = new MutationObserver(checkViewer);
@@ -598,20 +590,17 @@ function setupBackgroundListener(current) {
             respond();
             return false;
         }
-        if (profileClient?.accept(message)) { sendResponse({ success: true }); return false; }
-        const { type, payload, revision } = message;
-
-        // Use proper async handling with error boundary
-        handleBackgroundMessage(type, payload, revision)
-            .then(result => {
-                sendResponse(result);
-            })
-            .catch(error => {
-                console.error('X-Posed: Message handler error:', error);
-                sendResponse({ success: false, error: error.message });
-            });
-
-        return true; // Indicates async response
+        // The profile client owns settings and list notifications together.
+        // A legacy per-list broadcast cannot safely replace a profile snapshot.
+        if (profileClient.accept(message)) {
+            sendResponse({ success: true });
+        } else if (message.type === MESSAGE_TYPES.FILTER_STATISTICS_RESET) {
+            filterStatisticsReporter?.reset(message.payload?.epoch, message.payload?.revision ?? message.revision);
+            sendResponse({ success: true });
+        } else {
+            sendResponse({ success: false, error: 'Unknown message type' });
+        }
+        return false;
     };
 
     browserAPI.runtime.onMessage.addListener(messageHandler);
@@ -632,17 +621,11 @@ function setupAuthoritativeInfoListener(current) {
         if (typeof screenName !== 'string' || !/^[a-zA-Z0-9_]{1,15}$/.test(screenName) ||
             !info || typeof info !== 'object' || Array.isArray(info)) return;
         const key = screenName.toLowerCase();
-        // X may use different handle capitalization in separate author roots.
-        // Compare every warm alias before accepting a late response so it cannot
-        // replace a newer observation cached under another spelling.
-        const aliases = Array.from(userInfoCache.entries())
-            .filter(([name]) => name.toLowerCase() === key);
-        if (aliases.some(([_name, cached]) => hasNewerObservation(cached, info))) return;
+        if (hasNewerObservation(userInfoCache.peek(key), info)) return;
 
         // Adopt rich metadata as well as the visible signals. Replacing references
         // leaves the original response and any existing badge snapshots untouched.
         userInfoCache.set(screenName, info);
-        for (const [name] of aliases) userInfoCache.set(name, info);
 
         // Defer the DOM rebuild one microtask: this event is dispatched synchronously from
         // the hovercard mid-update, so removing the anchored badge now would yank the
@@ -650,13 +633,12 @@ function setupAuthoritativeInfoListener(current) {
         // first keeps the open card from jumping.
         queueMicrotask(() => {
             if (current.disposed) return;
+            const latestInfo = userInfoCache.peek(key) || info;
             // The hovercard also carries this account marker. Only X's observed
             // author roots may be reprocessed, never our own account-details UI.
             document.querySelectorAll(qualifySelector(`${SELECTORS.USERNAME}, ${SELECTORS.USER_CELL}`, '[data-x-screen-name]')).forEach(el => {
                 if ((el.dataset.xScreenName || '').toLowerCase() !== key) return;
                 const author = el.dataset.xScreenName;
-                const latestInfo = userInfoCache.get(screenName) || info;
-                userInfoCache.set(author, latestInfo);
                 const badge = el.querySelector(`.${CSS_CLASSES.INFO_BADGE}`);
                 // Enrichment must not cancel pending hover intent or disturb
                 // focus, the open card, or a running Copy/Save operation.
@@ -688,107 +670,6 @@ function setupAuthoritativeInfoListener(current) {
     };
 
     current.listen(document, 'xposed:authoritative-info', onAuthoritativeInfo);
-}
-
-/**
- * Handle background messages with proper async/await and error handling
- * @param {string} type - Message type
- * @param {any} payload - Message payload
- * @returns {Promise<{success: boolean, error?: string}>}
- */
-async function handleBackgroundMessage(type, payload, revision) {
-    if (isCleanedUp) return cancelledResponse();
-    if (type === MESSAGE_TYPES.FILTER_STATISTICS_RESET) {
-        filterStatisticsReporter?.reset(payload?.epoch, payload?.revision ?? revision);
-        return { success: true };
-    }
-    if (type !== MESSAGE_TYPES.SETTINGS_UPDATED && !FILTER_UPDATES.has(type)) {
-        return { success: false, error: 'Unknown message type' };
-    }
-    if (type === MESSAGE_TYPES.SETTINGS_UPDATED) {
-        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { success: false };
-    } else if (Object.values(STATE_MUTATION_UPDATES).includes(type) && !Array.isArray(payload)) {
-        return { success: false };
-    }
-    if (revision !== undefined && stateSnapshots.snapshot()[type] === revision) return { success: true };
-    if (!stateSnapshots.accept(type, revision)) return { success: true };
-    const source = FILTER_UPDATES.get(type);
-    if (source) {
-        filterSets[source.field] = new Set(payload);
-        syncModalState(source.kind, payload, revision);
-        hovercard.syncFilters();
-        // Affiliation filters must re-check unknown cached evidence, not treat it as empty.
-        if (source.kind === 'affiliations' && filterSets[source.field].size > 0) {
-            reprocessRowsMissingAffiliation();
-        } else {
-            updateBlockedTweets(currentFilters());
-        }
-        return { success: true };
-    }
-    switch (type) {
-        case MESSAGE_TYPES.SETTINGS_UPDATED: {
-            const prevSettings = { ...settings };
-            settings = payload;
-            settingsLoaded = true;
-            isEnabled = settings.enabled !== false;
-            debugMode = settings.debugMode === true;
-            debug('Settings updated:', settings);
-            syncSidebarSettings(settings, revision);
-            syncModalSettings(settings, revision);
-            hovercard.syncFilters();
-            syncFollowingSetting();
-            syncPostRelationsSetting();
-            
-            if (!isEnabled) {
-                resetProcessedElements(currentFilters());
-            } else {
-                // Apply display/blocking toggles live to already-processed tweets, not
-                // only to newly-loaded ones. Clearing the processed markers + re-scanning
-                // re-derives badges AND block/highlight/VPN state from the warm local cache
-                // (so no new API calls). showVpnUsers and highlightBlockedTweets are in
-                // here because flipping them must recover rows hidden under the old value —
-                // otherwise a re-enabled "Show VPN/Proxy Users" never un-hides what it hid.
-                // showInfoIcon and hovercardTrigger are in here because both are baked into
-                // the badge at creation time (the circled-i is a child node; the trigger is
-                // the listener bound in hovercard.attach), so they only take effect once the
-                // badge is rebuilt.
-                const reapplyKeys = ['showFlags', 'flagFromDevice', 'showDevices', 'showVpnIndicator',
-                    'showCaptureButton', 'showVpnUsers', 'highlightBlockedTweets',
-                    'showInfoIcon', 'hovercardTrigger', 'badgeSize', 'showBadgeBackground'];
-                if (prevSettings.enabled !== settings.enabled || reapplyKeys.some(k => prevSettings[k] !== settings[k])) {
-                    // Includes quote markers: their hidden username children cannot
-                    // reach the lazy rescan until the old collapse is released.
-                    resetProcessedElements(currentFilters());
-                    if (memoizedScanPageFn) memoizedScanPageFn();
-                }
-            }
-            
-            if (prevSettings.profileEnrichment !== settings.profileEnrichment || prevSettings.enabled !== settings.enabled) {
-                syncEnrichmentSetting();
-                if (!isEnabled || settings.profileEnrichment === false) clearProfiles();
-                hovercard.syncFilters();
-            }
-            if (isEnabled && (!areRegionCountrySelectionsEqual(prevSettings.regionCountrySelections, settings.regionCountrySelections) ||
-                ['highlightInLists', 'profileEnrichment', 'bioTagsMatchLocation', 'linksMatchLocation',
-                    'locationFiltersVerifiedOnly', ...ACCOUNT_COUNT_FILTERS.map(rule => rule.key)]
-                    .some(key => prevSettings[key] !== settings[key]))) {
-                updateBlockedTweets(currentFilters());
-            }
-
-            if (prevSettings.showSidebarBlockerLink !== settings.showSidebarBlockerLink) {
-                if (settings.showSidebarBlockerLink === false) {
-                    removeSidebarLink(debug);
-                } else {
-                    injectSidebarLink(settings, debug, filterSets.blockedCountries, filterSets.blockedRegions, sendMessage, MESSAGE_TYPES, getBlockingState);
-                }
-            }
-            chatBadges?.refresh();
-            return { success: true };
-        }
-
-        default:
-            return { success: false, error: 'Unknown message type' };
-    }
 }
 
 // ============================================
@@ -841,7 +722,7 @@ async function initialize() {
         }
     });
     setFilterStatisticsReporter(filterStatisticsReporter);
-    
+
     try {
         const client = profileClient = createProfileClient({
             transport: message => browserAPI.runtime.sendMessage(message),
@@ -866,7 +747,7 @@ async function initialize() {
 
         // Extract CSRF token
         csrfToken = getCsrfToken();
-        
+
         // Inject page script for header interception
         injectPageScript(current);
 
@@ -884,79 +765,20 @@ async function initialize() {
         syncPostRelationsSetting(true);
 
         createMemoizedFunctions(current);
-        let chatSheet = null;
-        chatBadges = createChatBadges({
+        const currentChatBadges = chatBadges = createChatSession(current, client, {
             getSettings: () => ({ ...settings, enabled: settingsLoaded && isEnabled }),
-            getKnownInfo: name => userInfoCache.get(name),
-            lookupInfo: async screenName => {
-                const generation = client.state.generation;
-                let response = await sendMessage({ type: MESSAGE_TYPES.FETCH_USER_INFO, payload: { screenName, csrfToken } });
-                if (current.disposed || !isEnabled || generation !== client.state.generation) return null;
-                if (['UNAUTHORIZED', 'NO_HEADERS', 'PAGE_CONTEXT_REQUIRED'].includes(response?.code)) {
-                    response = await fetchUserInfoViaPage(screenName, { fullMetadata: true });
-                    if (current.disposed || !isEnabled || generation !== client.state.generation) return null;
-                    if (response?.success) {
-                        response.data = { ...response.data, timestamp: Date.now(), fromCloud: false };
-                        await sendMessage({ type: MESSAGE_TYPES.SET_CACHE, payload: { screenName, data: response.data, fromPage: true } });
-                    }
-                }
-                if (current.disposed || !isEnabled || generation !== client.state.generation || !response?.success || !response.data) return null;
-                const latest = userInfoCache.get(screenName);
-                if (hasNewerObservation(latest, response.data)) return latest;
-                userInfoCache.set(screenName, response.data);
-                return response.data;
-            },
-            renderBadge: ({ owner, mount, name, screenName, displayName, info, settings: appearance }) => {
-                createBadge(owner, screenName, info, true, appearance, debug, csrfToken,
-                    effectiveCountry(info, appearance.flagFromDevice), displayName,
-                    captureDisplayName(name, displayName), { target: mount, ref: null });
-            },
-            updateBadge: updateBadgeInfo,
-            isNewer: hasNewerObservation,
-            prepareRoot: async root => {
-                // Manifest styles stop at a shadow boundary. Share one local
-                // stylesheet across the Chat roots in this document only.
-                chatSheet ||= fetch(browserAPI.runtime.getURL('styles/badges.css')).then(async response => {
-                    if (!response.ok) throw new Error('Chat stylesheet unavailable');
-                    const css = await response.text();
-                    if (typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
-                        const sheet = new CSSStyleSheet();
-                        sheet.replaceSync(css);
-                        return { sheet, css };
-                    }
-                    return { css };
-                });
-                const styles = await chatSheet;
-                if (current.disposed) return;
-                if (styles.sheet && 'adoptedStyleSheets' in root) {
-                    root.adoptedStyleSheets = [...root.adoptedStyleSheets, styles.sheet];
-                    return () => { root.adoptedStyleSheets = root.adoptedStyleSheets.filter(sheet => sheet !== styles.sheet); };
-                }
-                const style = document.createElement('style');
-                style.textContent = styles.css;
-                root.append(style);
-                return () => style.remove();
-            },
-            replaceAnchor: (previous, replacement) => hovercard.replaceAnchor(previous, replacement)
+            isEnabled: memoizedIsEnabledFn, getToken: () => csrfToken,
+            sendMessage, fetchUserInfoViaPage, debug
         });
-        const currentChatBadges = chatBadges;
         current.add(() => {
             currentChatBadges.dispose();
             if (chatBadges === currentChatBadges) chatBadges = null;
         });
-        // The manifest is the sole production owner of content stylesheets.
-        // A restored page still has DOM markers from its previous session.
-        resetProcessedElements(currentFilters());
+        // The first complete profile snapshot already resets old DOM markers.
+        // If loading failed, a restored page still needs its stale verdicts cleared.
+        if (!settingsLoaded) resetProcessedElements(currentFilters());
 
-        let readyWorkStarted = false;
-        const startReadyWork = () => {
-            if (current.disposed || readyWorkStarted) return;
-            if (!document.body) {
-                current.delay(startReadyWork, 100);
-                return;
-            }
-
-            readyWorkStarted = true;
+        whenBodyReady(current, () => {
             startObserver(memoizedIsEnabledFn, memoizedProcessElementSafe, memoizedScanPageFn, debug, currentFilters);
             currentChatBadges.start();
 
@@ -972,13 +794,7 @@ async function initialize() {
             } catch (error) {
                 console.error('X-Posed sidebar failed:', error);
             }
-        };
-
-        if (document.readyState !== 'loading') {
-            startReadyWork();
-        } else {
-            current.listen(document, 'DOMContentLoaded', startReadyWork, { once: true });
-        }
+        });
     } catch (error) {
         if (current.disposed) return;
         cleanup();
@@ -995,30 +811,28 @@ async function initialize() {
  * These functions close over the module state and are reused
  */
 function createMemoizedFunctions(current) {
-    hovercard.configureFilters({
-        getState: () => current.disposed ? null : getBlockingState(),
+    const requests = {
         sendMessage: message => current.disposed ? Promise.resolve(cancelledResponse()) : sendMessage(message),
         fetchUserInfoViaPage: (name, options) => current.disposed ? Promise.resolve(cancelledResponse()) : fetchUserInfoViaPage(name, options)
+    };
+    hovercard.configureFilters({
+        getState: () => current.disposed ? null : getBlockingState(),
+        ...requests
     });
     const context = {
-        get settings() { return settings; },
+        ...requests,
+        getFilters: currentFilters,
         get csrfToken() { return csrfToken; },
-        sendMessage: message => current.disposed ? Promise.resolve(cancelledResponse()) : sendMessage(message),
-        fetchUserInfoViaPage: (name, options) => current.disposed ? Promise.resolve(cancelledResponse()) : fetchUserInfoViaPage(name, options),
         debug,
         get debugMode() { return debugMode; }
     };
-    for (const source of FILTER_SOURCES) {
-        Object.defineProperty(context, source.field, { enumerable: true, get: () => filterSets[source.field] });
-    }
-    memoizedProcessElementWithContext = element =>
-        current.disposed ? Promise.resolve() : processElement(element, context);
-    const processSafe = createProcessElementSafe(memoizedProcessElementWithContext);
+    const processSafe = createProcessElementSafe(element =>
+        current.disposed ? Promise.resolve() : processElement(element, context));
     const enabled = () => !current.disposed && isEnabled;
     memoizedProcessElementSafe = processSafe;
     memoizedIsEnabledFn = enabled;
     memoizedScanPageFn = () => {
-        if (!current.disposed) scanPage(enabled, elements => processElementsBatch(elements, processSafe, debug), debug);
+        if (!current.disposed) scanPage(enabled, processSafe, debug);
     };
 }
 
@@ -1046,7 +860,6 @@ function cleanup() {
     cleanupUI();
     cleanupObservers();
     hovercard.teardown();
-    memoizedProcessElementWithContext = null;
     memoizedProcessElementSafe = null;
     memoizedIsEnabledFn = null;
     memoizedScanPageFn = null;

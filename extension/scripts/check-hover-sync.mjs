@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseAst } from 'rollup/parseAst';
-import { LRUCache } from '../src/shared/lru-cache.js';
+import { HandleCache } from '../src/shared/lru-cache.js';
 import { qualifySelector } from '../src/shared/constants.js';
 
 function productionFunctions(path, names) {
@@ -20,13 +20,13 @@ function productionFunctions(path, names) {
 }
 
 const productionSource = [
-    productionFunctions('../src/content/hovercard.js', ['hasNewerObservation']),
+    productionFunctions('../src/shared/account-metadata.js', ['hasNewerObservation']),
     productionFunctions('../src/content/ui.js', ['updateBadgeInfo', 'createBadge']),
     productionFunctions('../src/content/content-script.js', ['setupAuthoritativeInfoListener'])
 ].join('\n');
 
 function environment() {
-    const userInfoCache = new LRUCache(1000);
+    const userInfoCache = new HandleCache(1000);
     const badgeSnapshots = new WeakMap();
     const microtasks = [];
     const rows = [];
@@ -197,7 +197,9 @@ check('A newer case-alias observation rejects late authoritative signal rollback
     e.event('alpha', partial);
     e.flush();
     assert.equal(e.rebuilds(), 0);
-    assert.equal(e.userInfoCache.has('alpha'), false);
+    assert.equal(e.userInfoCache.size, 1);
+    assert.equal(e.userInfoCache.get('alpha'), rich);
+    assert.equal(e.userInfoCache.get('ALPHA'), rich);
     assert.equal(e.badgeSnapshots.get(author.badge).info, rich);
 });
 
@@ -252,7 +254,7 @@ function badgeEnvironment() {
     const context = vm.createContext({
         document, badgeSnapshots: new WeakMap(), CSS_CLASSES: { INFO_BADGE: 'badge' }, SELECTORS: { TWEET: 'article' },
         applyBadgeAppearance() {}, sanitizeText: value => value, getDeviceCountry: () => null, formatCountryName: value => value,
-        flagImage: () => new FakeElement('img'), deviceIcon: () => new FakeElement('svg'), glyph: () => new FakeElement('svg'),
+        locationIcon: () => new FakeElement('span'), deviceIcon: () => new FakeElement('svg'), glyph: () => new FakeElement('svg'),
         makeSep: () => new FakeElement('span'), findInsertionPoint: () => ({ target: host, ref: null }),
         findUserCellInsertionPoint: () => ({ target: host, ref: null }),
         hovercard: { attach: (_badge, options) => attached.push(options), hide() {} },

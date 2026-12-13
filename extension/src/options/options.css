@@ -245,7 +245,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .whats-new-feature h3 { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 8px; font-size: 17px; font-weight: 600; line-height: 1.4; letter-spacing: -.015em; }
 .whats-new-feature h3 .settings-icon { margin-top: 2px; color: var(--xp-accent); }
 .whats-new-feature p { margin: 0; color: var(--xp-text-dim); font-size: 13px; line-height: 1.65; }
-.whats-new-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 12px; color: var(--xp-accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+.whats-new-link { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 12px; color: var(--xp-accent); font-size: 13px; font-weight: 600; text-decoration: none; }
 .whats-new-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .whats-new-link .settings-icon, .whats-new-link svg { width: 14px; height: 14px; }
 .whats-new-also { margin: 24px 0 0; color: var(--xp-text-dim); font-size: 13px; line-height: 1.6; }

@@ -1,6 +1,6 @@
 {
   "name": "x-posed-extension",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "See where X (Twitter) accounts are based with country flags. Block countries, regions and new accounts from your feed.",
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "dev:firefox": "cross-env BROWSER=firefox rollup -c -w",
     "build": "npm run build:chrome && npm run build:firefox",
     "build:chrome": "cross-env BROWSER=chrome rollup -c",
+    "build:chrome-check": "npm run build:chrome && cross-env BROWSER=chrome node scripts/build-chrome-check.mjs",
     "build:firefox": "cross-env BROWSER=firefox rollup -c",
     "build:prod": "cross-env NODE_ENV=production npm run build",
     "clean": "rimraf dist",
@@ -16,6 +17,8 @@
     "package:chrome": "rimraf dist/chrome && npm run build:chrome && node scripts/zip.js chrome",
     "package:firefox": "rimraf dist/firefox && npm run build:firefox && node scripts/zip.js firefox",
     "package": "npm run package:chrome && npm run package:firefox",
+    "test": "node scripts/test.mjs",
+    "verify": "eslint src/**/*.js && npm test && npm run build:chrome && npm run build:firefox && npm run check:build",
     "check:parsers": "node scripts/check-parsers.mjs",
     "check:chat": "node scripts/check-chat-data.mjs && node scripts/check-chat-network.mjs",
     "check:profiles": "node scripts/check-profiles.mjs && node scripts/check-profile-client.mjs && node scripts/check-profile-lookups.mjs",

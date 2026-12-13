@@ -12,6 +12,11 @@
 // Version is injected at build time from package.json
 export const VERSION = '__BUILD_VERSION__';
 
+// The update notice and setup guide share the same major.minor release name.
+export function featureVersion(version = VERSION) {
+    return version.split('.', 2).join('.');
+}
+
 /** Preserve immutable account IDs without ever rounding a snowflake through Number. */
 export function normalizeAccountId(value) {
     // Unlike $, this end assertion cannot accept a trailing Unicode line break.
@@ -101,16 +106,16 @@ export const TIMING = {
     RATE_LIMIT_TOAST_COOLDOWN_MS: 60000,  // Cooldown between rate limit toasts
     RATE_LIMIT_CHECK_MS: 10000,     // Interval for rate limit status check
     KEEP_ALIVE_INTERVAL_MS: 20000,  // Service worker keep-alive interval
-    NOT_FOUND_CACHE_EXPIRY_MS: 300000, // 5 minutes for not-found cache entries
-    NOT_FOUND_CLEANUP_INTERVAL_MS: 30000 // Reduced from 60s for faster memory cleanup
+    NOT_FOUND_CACHE_EXPIRY_MS: 300000, // 5 minutes for unavailable accounts
+    PARSE_ERROR_COOLDOWN_MS: 120000   // Temporary incomplete responses
 };
 
 // Cache configuration
-// PERFORMANCE: Optimized save intervals
 export const CACHE_CONFIG = {
     EXPIRY_MS: 60 * 24 * 60 * 60 * 1000, // 60 days (location data rarely changes)
     MAX_ENTRIES: 50000, // LRU cache limit; compact records include source timestamp/provenance
-    SAVE_INTERVAL_MS: 60000 // Increased from 30s to reduce I/O overhead
+    SAVE_INTERVAL_MS: 1000, // Batch nearby changes while the worker is awake.
+    SNAPSHOT_INTERVAL_MS: 60000 // Full snapshots on browsers without IndexedDB.
 };
 
 // API configuration
@@ -172,6 +177,7 @@ export const MESSAGE_TYPES = {
     FETCH_HOVERCARD_INFO: 'FETCH_HOVERCARD_INFO',
     CAPTURE_HEADERS: 'CAPTURE_HEADERS',
     GET_CACHE: 'GET_CACHE',
+    GET_CACHE_SUMMARY: 'GET_CACHE_SUMMARY',
     SET_CACHE: 'SET_CACHE',
     GET_SETTINGS: 'GET_SETTINGS',
     SET_SETTINGS: 'SET_SETTINGS',
@@ -204,6 +210,7 @@ export const MESSAGE_TYPES = {
     SET_THEME: 'SET_THEME',
     GET_RATE_LIMIT_STATUS: 'GET_RATE_LIMIT_STATUS',
     REPORT_RATE_LIMIT: 'REPORT_RATE_LIMIT',
+    REPORT_LOOKUP_MISS: 'REPORT_LOOKUP_MISS',
     
     // Import/Export
     IMPORT_DATA: 'IMPORT_DATA',
@@ -243,6 +250,7 @@ export const MESSAGE_TYPES = {
 export const DEFAULT_SETTINGS = {
     enabled: true,
     showFlags: true,
+    shortRegionLabels: false,
     flagFromDevice: false,  // Use the device's country for the flag instead of the account location (issue #17); falls back to location for web/unknown
     showDevices: true,
     badgeSize: 'medium',  // 'small' | 'medium' | 'large'; icons, spacing and controls scale together.
@@ -257,9 +265,11 @@ export const DEFAULT_SETTINGS = {
     showCaptureButton: true,  // The badge "Share" button (capture + quote/reply/post to X)
     showSidebarBlockerLink: true,
     alwaysShowFollowing: false,  // Exempt accounts X confirms this viewer follows; relationship data stays in page-session memory.
+    repliesOnly: false,  // Apply this profile only to confirmed replies beneath the opened post.
     hideRelatedPosts: false,  // Collapse replies and quotes when their source is known to match a filter, including highlighted sources.
     // Region keys are opt-in country lists. Absent = X label only; [] = no countries selected.
     regionCountrySelections: Object.freeze({}),
+    countryActions: Object.freeze({}),  // Selected countries without an entry follow the profile default.
     // Country and region filters match only accounts showing a blue, gold or grey checkmark (#92).
     locationFiltersVerifiedOnly: false,
     openChangelogOnUpdate: true,  // Open the "What's New"/changelog tab after a major/minor update (issue #24)
@@ -486,23 +496,25 @@ export const COUNTRY_LIST = [...new Set(Object.keys(COUNTRY_FLAGS).map(canonical
 // 🌎 = Americas (Americas visible)
 // 🌏 = Asia, Oceania (Asia/Australia visible)
 export const REGION_DATA = [
-    { name: 'Africa', key: 'africa', flag: '🌍' },
-    { name: 'Asia', key: 'asia', flag: '🌏' },
-    { name: 'Australasia', key: 'australasia', flag: '🌏' },
-    { name: 'Caribbean', key: 'caribbean', flag: '🌎' },
-    { name: 'Central Asia', key: 'central asia', flag: '🌏' },
-    { name: 'East Asia', key: 'east asia', flag: '🌏' },
-    { name: 'East Asia & Pacific', key: 'east asia & pacific', flag: '🌏' },
-    { name: 'Eastern Europe (Non-EU)', key: 'eastern europe (non-eu)', flag: '🌍' },
-    { name: 'Europe', key: 'europe', flag: '🌍' },
-    { name: 'North Africa', key: 'north africa', flag: '🌍' },
-    { name: 'North America', key: 'north america', flag: '🌎' },
-    { name: 'Oceania', key: 'oceania', flag: '🌏' },
-    { name: 'South America', key: 'south america', flag: '🌎' },
-    { name: 'South Asia', key: 'south asia', flag: '🌏' },
-    { name: 'Southeast Asia', key: 'southeast asia', flag: '🌏' },
-    { name: 'West Asia', key: 'west asia', flag: '🌍' }
+    { name: 'Africa', key: 'africa', flag: '🌍', short: 'AFR' },
+    { name: 'Asia', key: 'asia', flag: '🌏', short: 'ASIA' },
+    { name: 'Australasia', key: 'australasia', flag: '🌏', short: 'ANZ' },
+    { name: 'Caribbean', key: 'caribbean', flag: '🌎', short: 'CAR' },
+    { name: 'Central Asia', key: 'central asia', flag: '🌏', short: 'CAS' },
+    { name: 'East Asia', key: 'east asia', flag: '🌏', short: 'EAS' },
+    { name: 'East Asia & Pacific', key: 'east asia & pacific', flag: '🌏', short: 'EAP' },
+    { name: 'Eastern Europe (Non-EU)', key: 'eastern europe (non-eu)', flag: '🌍', short: 'EE' },
+    { name: 'Europe', key: 'europe', flag: '🌍', short: 'EUR' },
+    { name: 'North Africa', key: 'north africa', flag: '🌍', short: 'NAF' },
+    { name: 'North America', key: 'north america', flag: '🌎', short: 'NAM' },
+    { name: 'Oceania', key: 'oceania', flag: '🌏', short: 'OCE' },
+    { name: 'South America', key: 'south america', flag: '🌎', short: 'SAM' },
+    { name: 'South Asia', key: 'south asia', flag: '🌏', short: 'SAS' },
+    { name: 'Southeast Asia', key: 'southeast asia', flag: '🌏', short: 'SEA' },
+    { name: 'West Asia', key: 'west asia', flag: '🌍', short: 'WAS' }
 ];
+
+export const REGION_LABELS = Object.fromEntries(REGION_DATA.map(region => [region.key, region.short]));
 
 // Region flags lookup by lowercase key
 export const REGION_FLAGS = Object.fromEntries(

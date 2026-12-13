@@ -298,6 +298,7 @@ await check('The production message router tags scoped replies, isolates edits a
     const broadcasts = [], fetches = [], tabCreates = [];
     const context = vm.createContext({
         profileStore: env.store, PROFILE_MESSAGES, PROFILE_SETTING_KEYS, MESSAGE_TYPES, FILTER_SOURCES, profileSettings, prepareBackupImport,
+        filterRequests: new Map(FILTER_SOURCES.flatMap(source => [[source.get, source], [source.set, source]])),
         broadcastToAll: message => broadcasts.push(message),
         settings: { revision: 2, async set(patch) { env.setGlobals(patch); this.revision++; } },
         browserAPI: { tabs: { create: data => tabCreates.push(data) }, runtime: { getURL: file => 'extension://' + file } }, URLSearchParams,
@@ -322,7 +323,11 @@ await check('The production message router tags scoped replies, isolates edits a
     assert.equal(global.snapshot.settings.showFlags, false);
     assert.ok((await request(MESSAGE_TYPES.GET_SETTINGS)).snapshot);
     assert.equal(broadcasts.at(-1).length, 2, 'A global display change reaches every saved profile');
+    await request(source('blockedAffiliations').set, { action: 'add', affiliation: 'Example' });
+    env.store.snapshot = () => assert.fail('Looking up a badge must not copy the full profile');
     await request(MESSAGE_TYPES.FETCH_USER_INFO, { screenName: 'alice' });
+    await request(MESSAGE_TYPES.FETCH_USER_INFO, { screenName: 'alice' }, 'default');
+    assert.deepEqual(fetches.map(args => args.needsAffiliation), [true, false]);
     await request(MESSAGE_TYPES.FETCH_HOVERCARD_INFO, { screenName: 'alice' });
     assert.ok(fetches.every(args => args.pageContextRequired === true));
     await request(MESSAGE_TYPES.OPEN_OPTIONS_PAGE);
@@ -334,7 +339,7 @@ await check('The production message router tags scoped replies, isolates edits a
 const workerBundle = await rollup({ input: fileURLToPath(new URL('../src/background/service-worker.js', import.meta.url)) });
 const { output } = await workerBundle.generate({ format: 'iife', name: 'WorkerUnderTest' });
 await workerBundle.close();
-function workerHarness(memory = {}) {
+function workerHarness(memory = {}, fetch = () => assert.fail('Unexpected network request')) {
     let context;
     const broadcasts = [];
     const fromJSON = value => vm.runInContext(`JSON.parse(${JSON.stringify(JSON.stringify(value))})`, context);
@@ -355,12 +360,121 @@ function workerHarness(memory = {}) {
     };
     context = vm.createContext({ browser, URL, URLSearchParams, TextEncoder, crypto: webcrypto,
         console: { log() {}, warn() {}, error() {}, debug() {} }, setInterval: () => 1, clearInterval() {},
-        setTimeout, clearTimeout, fetch: () => { throw new Error('Worker regression tests must never fetch.'); } });
+        setTimeout, clearTimeout, AbortController, fetch });
     vm.runInContext(output[0].code, context);
     return { memory, broadcasts, send: message => context.WorkerUnderTest.handleMessage(fromJSON(message)),
         request: (type, payload = {}, profileId = 'default', accountId = A) =>
             context.WorkerUnderTest.handleMessage(fromJSON({ type, payload, profileContext: { accountId, profileId } })) };
 }
+
+await check('Cache counts, aggregates, individual lookups and backups agree without exposing rows in the count', async () => {
+    const now = Date.now();
+    const sample = (location, device, locationAccurate = true) => ({
+        expiry: now + 60000, value: { location, device, locationAccurate, timestamp: now }
+    });
+    const h = workerHarness({ [STORAGE_KEYS.CACHE]: {
+        a: sample('Japan', 'Web'), b: sample('JAPAN', 'Japan App Store', false),
+        c: sample(null, 'Web'), expired: { ...sample('Italy', 'Android'), expiry: now - 1 }
+    } });
+    const count = await h.send({ type: MESSAGE_TYPES.GET_CACHE_SUMMARY });
+    assert.deepEqual(structuredClone(count), { success: true, size: 3 });
+    const stats = await h.send({ type: MESSAGE_TYPES.GET_STATISTICS });
+    assert.deepEqual(structuredClone(stats.data), {
+        totalUsers: 3, countryCounts: { japan: 2 }, deviceCounts: { Web: 2, iOS: 1 }, vpnCount: 1,
+        topCountries: [{ country: 'japan', count: 2, percentage: 67 }],
+        topDevices: [{ device: 'Web', count: 2, percentage: 67 }, { device: 'iOS', count: 1, percentage: 33 }]
+    });
+    const full = await h.request(MESSAGE_TYPES.GET_CACHE);
+    assert.equal(full.size, count.size);
+    assert.deepEqual(Array.from(full.data, row => row.screenName), ['a', 'b', 'c']);
+    assert.equal((await h.request(MESSAGE_TYPES.GET_CACHE, { screenName: 'B' })).data.location, 'JAPAN');
+    assert.equal((await h.request(MESSAGE_TYPES.GET_CACHE, { screenName: 'expired' })).found, false);
+});
+
+await check('Concurrent stats readers share one refresh and later opens still refresh cached data', async () => {
+    let calls = 0;
+    const h = workerHarness({ [STORAGE_KEYS.CLOUD_CACHE_ENABLED]: true }, async () => {
+        calls++;
+        return { ok: true, json: async () => ({ totalEntries: 42 }) };
+    });
+    const read = () => h.send({ type: MESSAGE_TYPES.GET_CLOUD_SERVER_STATS });
+    const results = await Promise.all([read(), read(), read()]);
+    assert.equal(calls, 1);
+    assert.ok(results.every(result => !result.cached && result.serverStats.totalEntries === 42));
+    assert.equal((await read()).cached, true);
+    assert.equal(calls, 2);
+});
+
+await check('Country actions and reply scope persist, merge across edits and fail atomically', async () => {
+    const env = environment();
+    const { store } = env;
+    await store.load();
+    const ctx = store.context(A);
+    const countries = source('blockedCountries');
+    const settings = () => store.snapshot(ctx).settings;
+    assert.deepEqual(settings().countryActions, {});
+    assert.equal(settings().repliesOnly, false);
+    await store.updateFilter(ctx, countries, { action: 'add', value: 'Japan' });
+    await Promise.all([
+        store.updateCountryAction(ctx, { country: 'Japan', mode: 'highlight' }),
+        store.updateCountryAction(ctx, { country: 'USA', mode: 'hide' }),
+        store.updateSettings(ctx, { repliesOnly: true, highlightBlockedTweets: false })
+    ]);
+    const saved = { japan: 'highlight', 'united states': 'hide' };
+    assert.deepEqual(settings().countryActions, saved);
+    const reloaded = env.reload();
+    await reloaded.load();
+    assert.deepEqual(reloaded.snapshot(ctx).settings, settings());
+    const other = await store.create(B, 'Other');
+    assert.equal(store.snapshot({ accountId: B, profileId: other }).settings.repliesOnly, false);
+    assert.deepEqual(store.snapshot({ accountId: B, profileId: other }).settings.countryActions, {});
+    env.fail();
+    await assert.rejects(store.updateCountryAction(ctx, { country: 'Japan', mode: 'default' }), /persistence/);
+    assert.deepEqual(settings().countryActions, saved);
+    for (const invalid of [[], null, { japan: true }, { atlantis: 'hide' }, { usa: 'hide', 'United States': 'highlight' }]) {
+        assert.throws(() => prepareBackupImport({ settings: { countryActions: invalid } }));
+    }
+    assert.throws(() => store.updateSettings(ctx, { repliesOnly: 1 }));
+    await assert.rejects(store.updateCountryAction(ctx, { country: 'France', mode: 'hide' }), /Select/);
+    await store.updateCountryAction(ctx, { country: 'Japan', mode: 'default' });
+    assert.deepEqual(settings().countryActions, { 'united states': 'hide' });
+    await store.updateFilter(ctx, countries, { action: 'remove', value: 'USA' });
+    assert.deepEqual(settings().countryActions, {});
+    await store.updateFilter(ctx, countries, { action: 'add', value: 'USA', countryMode: 'hide' });
+    assert.deepEqual(settings().countryActions, { 'united states': 'hide' });
+    await store.updateFilter(ctx, countries, { action: 'add', value: 'USA', countryMode: 'highlight' });
+    assert.equal(settings().countryActions['united states'], 'hide', 'A stale undo cannot overwrite an existing choice');
+    await store.updateFilter(ctx, countries, { action: 'set', values: ['Japan'] });
+    assert.deepEqual(settings().countryActions, {});
+    await store.updateCountryAction(ctx, { country: 'Japan', mode: 'highlight' });
+    await store.updateFilter(ctx, countries, { action: 'clear' });
+    assert.deepEqual(settings().countryActions, {});
+    const old = store.export();
+    delete old.profiles[0].settings.countryActions;
+    delete old.profiles[0].settings.repliesOnly;
+    await store.restore(old);
+    assert.deepEqual(settings().countryActions, {});
+    assert.equal(settings().repliesOnly, false);
+});
+
+await check('Worker returns the same country action to both filter and settings consumers', async () => {
+    const h = workerHarness();
+    const countries = source('blockedCountries');
+    const setMode = (country, mode) => h.request(MESSAGE_TYPES.SET_SETTINGS, { countryAction: { country, mode } });
+    await h.request(countries.set, { action: 'add', country: 'France' });
+    const result = await setMode('France', 'highlight');
+    assert.equal(result.success, true, result.error);
+    assert.equal(result.data.countryActions.france, 'highlight');
+    assert.equal((await h.request(countries.get)).snapshot.settings.countryActions.france, 'highlight');
+    assert.equal((await setMode('France', 'invalid')).success, false);
+    assert.equal((await setMode('Japan', 'hide')).success, false);
+    assert.equal((await setMode('France', 'default')).data.countryActions.france, undefined);
+    await setMode('France', 'hide');
+    const removed = await h.request(countries.set, { action: 'remove', country: 'France' });
+    assert.equal(removed.snapshot.settings.countryActions.france, undefined);
+    const restored = await h.request(countries.set, { action: 'add', country: 'France', countryMode: 'hide' });
+    assert.equal(restored.snapshot.settings.countryActions.france, 'hide');
+});
 
 await check('The actual worker returns complete snapshots for scoped settings and successive list edits', async () => {
     const h = workerHarness();
@@ -438,7 +552,7 @@ await check('Options export and import round trip every named profile, every rul
             .map(key => [key, accountId === A ? !DEFAULT_SETTINGS[key] : DEFAULT_SETTINGS[key]]));
         Object.assign(settings, { minFollowing: accountId === A ? 12 : 34, minPosts: accountId === A ? 56 : 78,
             minHandleDigits: 3, minDisplayNameDigits: 2, maxAccountAgeDays: accountId === A ? 45 : 365,
-            defaultAvatar: accountId === A ? 1 : 0, regionCountrySelections: { 'south asia': ['india'] } });
+            defaultAvatar: accountId === A ? 1 : 0, countryActions: { japan: accountId === A ? 'hide' : 'highlight' }, regionCountrySelections: { 'south asia': ['india'] } });
         if (accountId === A) {
             const unchanged = PROFILE_SETTING_KEYS.filter(key => !Object.hasOwn(settings, key) || isDeepStrictEqual(settings[key], DEFAULT_SETTINGS[key]));
             assert.deepEqual(unchanged, [], 'Research changes every per-profile setting, so a dropped one cannot hide behind its default');
@@ -447,11 +561,18 @@ await check('Options export and import round trip every named profile, every rul
     }
     await original.request(MESSAGE_TYPES.SET_SETTINGS, { showFlags: false });
     const options = fs.readFileSync(new URL('../src/options/options.js', import.meta.url), 'utf8');
-    const functions = ['exportBackup', 'handleImportFile', 'loadConfiguration'];
+    const backupActions = fs.readFileSync(new URL('../src/options/backup-actions.js', import.meta.url), 'utf8');
+    const functions = ['loadConfiguration'];
     const production = parseAst(options).body.filter(node => node.type === 'FunctionDeclaration' && functions.includes(node.id.name))
         .map(node => options.slice(node.start, node.end)).join('\n');
+    const factory = parseAst(backupActions).body.find(node => node.declaration?.id?.name === 'createBackupActions').declaration;
+    const makeActions = backupActions.slice(factory.start, factory.end);
     const transport = h => async message => JSON.parse(JSON.stringify(await h.send(message)));
-    const exporter = createProfileClient({ transport: transport(original) });
+    const sent = [];
+    const exporter = createProfileClient({ transport(message) {
+        sent.push(message.type);
+        return transport(original)(message);
+    } });
     await exporter.initialize({ accountId: A });
     let exported;
     const status = { style: {} }, host = { setAttribute() {}, removeAttribute() {} };
@@ -465,16 +586,23 @@ await check('Options export and import round trip every named profile, every rul
         URL: { createObjectURL: blob => { exported = blob; return 'blob:test'; }, revokeObjectURL() {} },
         setTimeout: () => 1, showSaveStatus() {}, confirm: () => true,
         LISTS: FILTER_SOURCES.map(source => ({ ...source, label: source.field })), TOGGLES: [],
-        mountBlockingEditor() {}, applyPendingReleaseNavigation() {},
+        blocking: { view: {}, refresh() {} }, applyPendingReleaseNavigation() {},
         loadCacheStats: async () => {}, loadStatistics: async () => {}, loadTheme: async () => {}, loadCloudCacheStatus: async () => {} });
-    vm.runInContext(`let configurationRequest=0,blockingEditor={},settingsLoaded=true;${production}`, sandbox);
-    await vm.runInContext('exportBackup()', sandbox);
+    vm.runInContext(`let configurationRequest=0,settingsLoaded=true;${production}`, sandbox);
+    vm.runInContext(makeActions + '\nfunction backupActions() { return createBackupActions({ elements, lists: LISTS, profileClient, showSaveStatus, reload: loadConfiguration }); }', sandbox);
+    sent.length = 0;
+    await vm.runInContext('backupActions().exportBackup()', sandbox);
+    assert.deepEqual(sent.sort(), [PROFILE_MESSAGES.EXPORT_PROFILES, MESSAGE_TYPES.GET_CACHE,
+        MESSAGE_TYPES.GET_THEME, MESSAGE_TYPES.GET_CLOUD_CACHE_STATUS].sort());
     assert.ok(exported, 'The real Options export handler must produce a downloadable backup');
     const text = await exported.text(), backup = JSON.parse(text);
     const expected = JSON.parse(JSON.stringify((await original.request(PROFILE_MESSAGES.EXPORT_PROFILES)).data));
     assert.deepEqual(backup.profiles, expected);
     assert.equal(backup.profiles.profiles.length, 3);
     assert.equal(backup.profiles.accounts[A], exporter.state.profileId);
+    const active = expected.profiles.find(profile => profile.id === exporter.state.profileId);
+    for (const { field } of FILTER_SOURCES) assert.deepEqual(backup[field], active.filters[field]);
+    for (const key of PROFILE_SETTING_KEYS) assert.deepEqual(backup.settings[key], active.settings[key]);
     assert.equal(backup.settings.showFlags, false);
     assert.equal(backup.cache.find(entry => entry.screenName === 'joinedexample')?.meta?.createdAt, new Date(joined * 1000).toISOString(),
         'Cached accounts keep their join date in the backup');
@@ -486,7 +614,7 @@ await check('Options export and import round trip every named profile, every rul
     await importer.initialize({ accountId: A, profileId: extra.profileId });
     sandbox.profileClient = importer;
     sandbox.file = { text: async () => text };
-    await vm.runInContext('handleImportFile(file)', sandbox);
+    await vm.runInContext('backupActions().handleImportFile(file)', sandbox);
     assert.ok(status.textContent.startsWith('Backup imported.'), status.textContent);
     const actual = JSON.parse(JSON.stringify((await restored.request(PROFILE_MESSAGES.EXPORT_PROFILES)).data));
     assert.deepEqual(actual, expected, 'Names, IDs, all rules, per-profile behavior and account assignments survive the real import route');
@@ -500,9 +628,10 @@ await check('Options export and import round trip every named profile, every rul
     const selected = legacyExpected.profiles.find(profile => profile.id === importer.state.profileId);
     selected.settings.minPosts = 123;
     selected.filters.blockedCountries = ['germany'];
+    selected.settings.countryActions = {}; // Removing Japan must remove its explicit action.
     sandbox.file = { text: async () => JSON.stringify({ version: '4.2.0', exportFormat: '2.4',
         settings: { minPosts: 123 }, blockedCountries: ['Germany'] }) };
-    await vm.runInContext('handleImportFile(file)', sandbox);
+    await vm.runInContext('backupActions().handleImportFile(file)', sandbox);
     assert.ok(status.textContent.startsWith('Backup imported.'), status.textContent);
     const legacyActual = JSON.parse(JSON.stringify((await restored.request(PROFILE_MESSAGES.EXPORT_PROFILES)).data));
     assert.deepEqual(legacyActual, legacyExpected,

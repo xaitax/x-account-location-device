@@ -304,7 +304,7 @@ function renderCache(total, community) {
 
 async function loadLocalStats(generation) {
     try {
-        const response = await browserAPI.runtime.sendMessage({ type: MESSAGE_TYPES.GET_CACHE, payload: {} });
+        const response = await browserAPI.runtime.sendMessage({ type: MESSAGE_TYPES.GET_CACHE_SUMMARY });
         if (closed || generation !== statsGeneration) return;
         // A fresh community snapshot may have arrived while the local fallback loaded.
         if (cloudAllowed && validCount(communityTotal)) { renderCache(communityTotal, true); return; }

@@ -4,7 +4,7 @@ import { FILTER_SOURCES } from './filter-registry.js';
 import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold } from './account-counts.js';
 import { BADGE_SIZES } from './badge-appearance.js';
 import { normalizeRegionCountrySelections } from './region-membership.js';
-import { normalizeProfilesBackup } from './profiles.js';
+import { normalizeProfilesBackup, normalizeCountryActions } from './profiles.js';
 
 export const BACKUP_FORMAT = '2.5';
 
@@ -23,6 +23,10 @@ export function prepareBackupImport(data) {
         for (const [key, fallback] of Object.entries(DEFAULT_SETTINGS)) {
             if (!Object.hasOwn(data.settings, key)) continue;
             const value = data.settings[key];
+            if (key === 'countryActions') {
+                result.settings[key] = normalizeCountryActions(value);
+                continue;
+            }
             if (key === 'regionCountrySelections') {
                 result.settings[key] = normalizeRegionCountrySelections(value, { strict: true });
                 continue;

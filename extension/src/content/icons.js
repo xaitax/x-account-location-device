@@ -5,7 +5,7 @@
  * Web / Unknown). General interface icons live in dialog-icons.js.
  */
 
-import { COUNTRY_FLAGS, canonicalCountry } from '../shared/constants.js';
+import { COUNTRY_FLAGS, REGION_FLAGS, REGION_LABELS, canonicalCountry } from '../shared/constants.js';
 import { classifyDevice } from '../shared/utils.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -165,8 +165,12 @@ export function glyph(name, size = 16) {
  */
 export function flagImageUrl(countryName) {
     if (!countryName) return null;
-    const emoji = COUNTRY_FLAGS[canonicalCountry(countryName)];
-    if (!emoji || emoji === '🌍') return null;
+    const key = canonicalCountry(countryName);
+    const emoji = Object.hasOwn(COUNTRY_FLAGS, key) && COUNTRY_FLAGS[key];
+    return emoji && emoji !== '🌍' ? emojiUrl(emoji) : null;
+}
+
+function emojiUrl(emoji) {
     const cp = Array.from(emoji).map(c => c.codePointAt(0).toString(16)).join('-');
     return `https://abs-0.twimg.com/emoji/v2/svg/${cp}.svg`;
 }
@@ -174,12 +178,51 @@ export function flagImageUrl(countryName) {
 /** Build a flag image that renders consistently on every OS, including Windows. */
 export function flagImage(countryName) {
     const src = flagImageUrl(countryName);
-    if (!src) return null;
+    return src ? emojiImage(src) : null;
+}
+
+function emojiImage(src) {
     const img = document.createElement('img');
     img.className = 'x-flag-emoji';
-    img.src = src;
     img.alt = '';
     img.loading = 'lazy';
     img.referrerPolicy = 'no-referrer';
+    // A detached image can start loading as soon as src is set.
+    img.src = src;
     return img;
+}
+
+/** In pickers the country name stays readable even if the flag CDN is offline. */
+export function flagBesideName(country) {
+    const image = flagImage(country);
+    image?.addEventListener('error', removeBrokenFlag, { once: true });
+    return image;
+}
+
+function removeBrokenFlag(event) {
+    event.currentTarget.remove();
+}
+
+/** Preserve existing flags, including Europe. Only a literal region gets a regional globe or code. */
+export function locationIcon(location, shortLabels) {
+    const icon = document.createElement('span');
+    icon.className = 'x-flag';
+    const flag = flagImage(location);
+    if (flag) {
+        icon.appendChild(flag);
+        return icon;
+    }
+    const key = canonicalCountry(location);
+    if (!Object.hasOwn(REGION_FLAGS, key)) {
+        icon.textContent = '🌍';
+    } else if (shortLabels === true) {
+        icon.classList.add('x-region-label');
+        icon.textContent = REGION_LABELS[key];
+    } else {
+        const globe = REGION_FLAGS[key];
+        const image = emojiImage(emojiUrl(globe));
+        image.addEventListener('error', () => { icon.textContent = globe; }, { once: true });
+        icon.appendChild(image);
+    }
+    return icon;
 }

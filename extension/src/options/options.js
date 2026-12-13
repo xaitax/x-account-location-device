@@ -3,18 +3,17 @@
  * All writes use the existing background API and revisioned snapshots.
  */
 import browserAPI from '../shared/browser-api.js';
-import { MESSAGE_TYPES, VERSION, STORAGE_KEYS, TIMING, CACHE_CONFIG } from '../shared/constants.js';
+import { MESSAGE_TYPES, VERSION, featureVersion, STORAGE_KEYS, TIMING, CACHE_CONFIG } from '../shared/constants.js';
 import { dialogIcon } from '../content/dialog-icons.js';
-import { deviceIcon, flagImage, glyph } from '../content/icons.js';
+import { deviceIcon, glyph, locationIcon } from '../content/icons.js';
 import { BADGE_SIZES, normalizeBadgeSize, applyBadgeAppearance } from '../shared/badge-appearance.js';
-import { mountStatistics } from './statistics.js';
-import { mountBlockingSettings } from '../content/graphite-dialog.js';
-import { createSnapshotTracker } from '../shared/state-sync.js';
+import { setupNav } from './navigation.js';
+import { createLazyPanel } from './lazy-panel.js';
+import { createBackupActions } from './backup-actions.js';
+import { createCloudSettings } from './cloud-settings.js';
 import { FILTER_SOURCES } from '../shared/filter-registry.js';
-import { BACKUP_FORMAT, prepareBackupImport } from '../shared/backup.js';
 import { createProfileClient, resolveActiveProfileContext } from '../shared/profile-client.js';
 import { createProfilePicker } from '../shared/profile-picker.js';
-import { PROFILE_MESSAGES } from '../shared/profiles.js';
 import { guideUrl } from '../shared/guide-link.js';
 
 const TOGGLES = [
@@ -22,6 +21,7 @@ const TOGGLES = [
     ['opt-debug', 'debugMode', false],
     ['opt-badge-background', 'showBadgeBackground', true],
     ['opt-flags', 'showFlags', true],
+    ['opt-region-labels', 'shortRegionLabels', false],
     ['opt-devices', 'showDevices', true],
     ['opt-vpn', 'showVpnIndicator', true],
     ['opt-capture-button', 'showCaptureButton', true],
@@ -69,25 +69,17 @@ const elements = Object.fromEntries(Object.entries({
 
 let currentSettings = {};
 let settingsLoaded = false;
-let blockingEditor = null;
-let pendingReleaseNavigation = null;
-let statisticsView = null;
-let cloudEnabled = false;
 let saveStatusTimeout = null;
 let rateLimitMonitorInterval = null;
-const listState = Object.fromEntries(LISTS.map(source => [source.field, []]));
-const snapshots = createSnapshotTracker();
 let profilePicker = null;
 let configurationRequest = 0;
 const profileClient = createProfileClient({
     followEditorSelection: true,
     transport: message => browserAPI.runtime.sendMessage(message),
     onContextChange: () => {
-        snapshots.reset();
         settingsLoaded = false;
         profilePicker?.element.remove();
-        blockingEditor?.destroy();
-        blockingEditor = null;
+        blocking.reset();
         const host = document.getElementById('blocking-editor');
         host.textContent = 'Loading your filters...';
         host.setAttribute('aria-busy', 'true');
@@ -97,29 +89,53 @@ const profileClient = createProfileClient({
     onSnapshot: (snapshot, state) => applyProfileSnapshot(snapshot, state)
 });
 
+const isOpen = id => document.getElementById(id)?.classList.contains('active');
+const statistics = createLazyPanel({
+    host: document.getElementById('stats-panel-body'),
+    isActive: () => isOpen('panel-stats'),
+    load: () => import('./statistics.js'),
+    mount: ({ mountStatistics }, host) => mountStatistics(host),
+    retryLabel: 'Reload statistics'
+});
+const blocking = createLazyPanel({
+    host: document.getElementById('blocking-editor'),
+    isActive: () => settingsLoaded && isOpen('panel-blocking'),
+    load: () => import('../content/graphite-dialog.js'),
+    mount: mountBlockingEditor,
+    retryLabel: 'Reload filters',
+    onReady: () => applyPendingReleaseNavigation()
+});
+const loadStatistics = statistics.refresh;
+const loadCloudCacheStatus = createCloudSettings(elements, showSaveStatus);
+let applyPendingReleaseNavigation;
+const { exportBackup, handleImportFile } = createBackupActions({
+    elements, lists: LISTS, profileClient, showSaveStatus,
+    async reload() {
+        const loaded = await loadConfiguration();
+        await Promise.all([loadCacheStats(), loadStatistics(), loadTheme(), loadCloudCacheStatus()]);
+        return loaded;
+    }
+});
+
 async function initialize() {
     for (const slot of document.querySelectorAll('[data-settings-icon]')) {
         slot.replaceChildren(dialogIcon(slot.dataset.settingsIcon, 20));
     }
     elements.version.textContent = VERSION;
-    // Release headlines name the feature version (5.0); other labels keep the full one.
-    for (const label of document.querySelectorAll('[data-release-version]')) {
-        label.textContent = label.dataset.releaseVersion === 'short' ? VERSION.split('.').slice(0, 2).join('.') : VERSION;
-    }
+    for (const label of document.querySelectorAll('[data-release-version]')) label.textContent = featureVersion();
     const cacheDays = Math.round(CACHE_CONFIG.EXPIRY_MS / (24 * 60 * 60 * 1000));
     document.getElementById('cache-expiry').textContent = `Up to ${cacheDays} days`;
     for (const [id] of TOGGLES) document.getElementById(id).disabled = true;
     elements.optBadgeSize.disabled = true;
     elements.optCloudCache.disabled = true;
-    setupNav();
+    applyPendingReleaseNavigation = setupNav({ getBlockingEditor: () => blocking.view, loadBlocking: blocking.refresh, loadStatistics });
     setupEventListeners();
     browserAPI.runtime.onMessage.addListener(handleMessage);
     profilePicker = createProfilePicker({ client: profileClient, manage: true });
     window.addEventListener('beforeunload', () => {
         browserAPI.runtime.onMessage.removeListener(handleMessage);
-        pendingReleaseNavigation = null;
-        blockingEditor?.destroy();
-        statisticsView?.destroy();
+        blocking.destroy();
+        statistics.destroy();
         clearTimeout(saveStatusTimeout);
         profilePicker?.dispose();
         profileClient.dispose();
@@ -130,93 +146,11 @@ async function initialize() {
     void checkWhatsNew();
     void watchCloudStats();
     void loadCacheStats();
-    window.addEventListener('focus', () => {
-        if (document.getElementById('panel-stats')?.classList.contains('active')) void loadStatistics();
-    });
+    window.addEventListener('focus', loadStatistics);
     void loadCloudCacheStatus();
     void loadRateLimitStatus();
     startRateLimitMonitor();
     await loadConfiguration();
-}
-
-function setupNav() {
-    const items = [...document.querySelectorAll('.xp-nav-item[data-target]')];
-    const panels = [...document.querySelectorAll('.xp-panel')];
-    const showPanel = target => {
-        // A later click or browser-history navigation supersedes any release
-        // shortcut waiting for the asynchronous settings editor to be ready.
-        pendingReleaseNavigation = null;
-        for (const panel of panels) {
-            const active = panel.id === target;
-            panel.classList.toggle('active', active);
-            panel.hidden = !active;
-        }
-        for (const item of items) {
-            const active = item.dataset.target === target;
-            item.classList.toggle('active', active);
-            if (active) item.setAttribute('aria-current', 'page');
-            else item.removeAttribute('aria-current');
-            item.setAttribute('aria-controls', item.dataset.target);
-        }
-        if (target === 'panel-stats') void loadStatistics();
-    };
-    // Toolbar shortcuts open the existing section, never a separate editor.
-    const showHashPanel = () => {
-        const target = window.location.hash.slice(1);
-        showPanel(items.some(item => item.dataset.target === target) ? target : 'panel-general');
-    };
-    showHashPanel();
-    window.addEventListener('hashchange', showHashPanel);
-    const shortcuts = [...document.querySelectorAll('.xp-nav-support[data-target], .whats-new-open[data-target]')];
-    for (const item of [...items, ...shortcuts]) {
-        item.addEventListener('click', event => {
-            event.preventDefault();
-            if (item.classList.contains('whats-new-open')) document.getElementById('whats-new-close')?.click();
-            showPanel(item.dataset.target);
-            const url = new URL(window.location.href);
-            url.hash = item.dataset.target;
-            window.history.replaceState({}, document.title, url);
-            window.scrollTo({ top: 0, behavior: 'auto' });
-            if (item.classList.contains('whats-new-open')) {
-                const { target, blockingTab, blockingEditor: editor, focusId } = item.dataset;
-                if (target === 'panel-blocking' && (blockingTab === 'allowed' ||
-                    (blockingTab === 'behavior' && ['x-g-behavior-hideRelatedPosts', 'x-g-behavior-locationFiltersVerifiedOnly'].includes(focusId)) ||
-                    (blockingTab === 'add' && ['accounts', 'accountCounts', 'regions'].includes(editor)))) {
-                    pendingReleaseNavigation = { target, tab: blockingTab, editor: blockingTab === 'add' ? editor : null, focusId };
-                } else if (target === 'panel-display' && focusId === 'opt-badge-size') {
-                    pendingReleaseNavigation = { target, focusId };
-                }
-                if (applyPendingReleaseNavigation()) return;
-                const heading = document.getElementById(item.dataset.target)?.querySelector('.section-title, .xp-g-title');
-                if (heading) {
-                    heading.tabIndex = -1;
-                    heading.focus({ preventScroll: true });
-                }
-            }
-        });
-    }
-}
-
-/** Open an existing settings destination without selecting or saving a preference. */
-function applyPendingReleaseNavigation() {
-    const destination = pendingReleaseNavigation;
-    if (!destination) return false;
-    if (!document.getElementById(destination.target)?.classList.contains('active')) {
-        pendingReleaseNavigation = null;
-        return false;
-    }
-    if (destination.tab) {
-        if (!blockingEditor) return false;
-        pendingReleaseNavigation = null;
-        blockingEditor.navigate(destination.tab, destination.editor);
-        if (destination.focusId) document.getElementById(destination.focusId)?.focus({ preventScroll: true });
-        return true;
-    }
-    const control = document.getElementById(destination.focusId);
-    if (!control || control.disabled) return false;
-    pendingReleaseNavigation = null;
-    control.focus({ preventScroll: true });
-    return true;
 }
 
 function applySettingsToInputs() {
@@ -228,7 +162,6 @@ function applySettingsToInputs() {
     }
     elements.optBadgeSize.value = normalizeBadgeSize(currentSettings.badgeSize);
     renderBadgePreview();
-    blockingEditor?.updateSettings(currentSettings, snapshots.snapshot()[MESSAGE_TYPES.SETTINGS_UPDATED]);
 }
 
 /** Use the actual badge classes and artwork, without interactive controls or lookups. */
@@ -245,7 +178,12 @@ function renderBadgePreview(settings = currentSettings) {
         if (description) shown.push(description);
     };
     if (settings.showFlags !== false) {
-        appendIcon(details, 'x-flag', flagImage('Switzerland'), 'country');
+        if (settings.shortRegionLabels) {
+            details.append(locationIcon('Southeast Asia', true));
+            shown.push('Southeast Asia');
+        } else {
+            appendIcon(details, 'x-flag', document.getElementById('preview-flag').content.cloneNode(true), 'country');
+        }
     }
     if (settings.showDevices !== false) {
         appendIcon(details, 'x-device', deviceIcon('Switzerland App Store'), 'device');
@@ -278,39 +216,20 @@ function renderBadgePreview(settings = currentSettings) {
         : 'No badge. Country flags and device icons are disabled.');
 }
 
-function acceptSettings(data, revision) {
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
-    if (!snapshots.accept(MESSAGE_TYPES.SETTINGS_UPDATED, revision)) return;
-    currentSettings = data;
-    settingsLoaded = true;
-    applySettingsToInputs();
-}
-
-function acceptList(source, data, revision) {
-    if (!Array.isArray(data) || !snapshots.accept(source.update, revision)) return;
-    listState[source.field] = data;
-    blockingEditor?.updateList(source.kind, data, revision);
-}
-
 function handleMessage(message) {
-    if (profileClient.accept(message) || message?.profileId || Object.values(PROFILE_MESSAGES).includes(message?.type)) return;
-    if (message?.type === MESSAGE_TYPES.SETTINGS_UPDATED) {
-        acceptSettings(message.payload, message.revision);
-    } else if (message?.type === MESSAGE_TYPES.THEME_UPDATED && typeof message.payload === 'string') {
+    if (!profileClient.accept(message) && message?.type === MESSAGE_TYPES.THEME_UPDATED && typeof message.payload === 'string') {
         applyTheme(message.payload);
-    } else {
-        const source = LISTS.find(item => item.update === message?.type);
-        if (source) acceptList(source, message.payload, message.revision);
     }
 }
 
-/** One committed profile snapshot changes every rule before the browser paints. */
+/** The client has already reconciled revisions. Apply all ten lists in one editor pass. */
 function applyProfileSnapshot(snapshot, state) {
-    if (!snapshot?.settings || !snapshot.filters) return;
-    acceptSettings(snapshot.settings, snapshot.revision);
-    for (const source of LISTS) acceptList(source, snapshot.filters[source.field] || [], snapshot.revision);
-    mountBlockingEditor();
-    document.getElementById('blocking-editor').removeAttribute('aria-busy');
+    currentSettings = snapshot.settings;
+    settingsLoaded = true;
+    applySettingsToInputs();
+    blocking.view?.updateProfile(snapshot, state);
+    void blocking.refresh();
+    if (!blocking.loading) document.getElementById('blocking-editor').removeAttribute('aria-busy');
     for (const [id] of TOGGLES) document.getElementById(id).disabled = false;
     elements.optBadgeSize.disabled = false;
     // A reload must reopen the profile selected here, preserving this page's account.
@@ -322,24 +241,24 @@ function applyProfileSnapshot(snapshot, state) {
     applyPendingReleaseNavigation();
 }
 
-function mountBlockingEditor() {
-    if (blockingEditor || !settingsLoaded) return;
-    const host = document.getElementById('blocking-editor');
-    host.replaceChildren();
+function mountBlockingEditor({ mountBlockingSettings }, host) {
     const callbacks = Object.fromEntries(LISTS.map(source => [
         source.callback, (action, value) => mutateList(source, action, value)
     ]));
-    blockingEditor = mountBlockingSettings(host, {
-        ...listState, settings: currentSettings, stateRevisions: snapshots.snapshot(),
+    const { snapshot } = profileClient.state;
+    const editor = mountBlockingSettings(host, {
+        profileClient, ...snapshot.filters, settings: snapshot.settings,
+        stateRevisions: { [MESSAGE_TYPES.SETTINGS_UPDATED]: snapshot.revision },
         ...callbacks, onSettingsChange: saveSettings
     });
     host.querySelector('.xp-g-heading').append(profilePicker.element);
+    return editor;
 }
 
 async function loadConfiguration() {
     const request = ++configurationRequest;
     const host = document.getElementById('blocking-editor');
-    if (!blockingEditor) {
+    if (!blocking.view) {
         host.textContent = 'Loading your filters...';
         host.setAttribute('aria-busy', 'true');
     }
@@ -350,11 +269,12 @@ async function loadConfiguration() {
         const response = await profileClient.initialize(context);
         if (request !== configurationRequest) return false;
         if (response?.success === false || !profileClient.state.ready) throw new Error('Incomplete settings snapshot');
-        mountBlockingEditor();
+        void blocking.refresh();
         return true;
     } catch (error) {
+        if (request !== configurationRequest) return false;
         console.error('Failed to load settings:', error);
-        if (!blockingEditor) {
+        if (!blocking.view) {
             const message = document.createElement('p');
             message.textContent = 'Your filters could not be loaded. Nothing has been changed.';
             const retry = document.createElement('button');
@@ -367,20 +287,17 @@ async function loadConfiguration() {
         showSaveStatus('Could not load all settings. Please try again.', true);
         return false;
     } finally {
-        host.removeAttribute('aria-busy');
-        for (const [id] of TOGGLES) document.getElementById(id).disabled = !settingsLoaded;
-        elements.optBadgeSize.disabled = !settingsLoaded;
-        applyPendingReleaseNavigation();
+        if (request === configurationRequest) {
+            if (!blocking.loading) host.removeAttribute('aria-busy');
+            for (const [id] of TOGGLES) document.getElementById(id).disabled = !settingsLoaded;
+            elements.optBadgeSize.disabled = !settingsLoaded;
+            applyPendingReleaseNavigation();
+        }
     }
 }
 
 async function mutateList(source, action, value) {
-    const response = await profileClient.send({
-        type: source.set, payload: { action, [source.valueKey]: value }
-    });
-    if (!response?.success || !Array.isArray(response.data)) return { success: false };
-    acceptList(source, response.data, response.revision);
-    return { success: true, data: listState[source.field], revision: snapshots.snapshot()[source.update] };
+    return profileClient.send({ type: source.set, payload: { action, [source.valueKey]: value } });
 }
 
 async function saveSettings(newSettings) {
@@ -391,18 +308,8 @@ async function saveSettings(newSettings) {
         if (!response?.success || !response.data || typeof response.data !== 'object' || Array.isArray(response.data)) {
             throw new Error('Save failed');
         }
-        acceptSettings(response.data, response.revision);
-        const regions = FILTER_SOURCES.find(source => source.kind === 'regions');
-        if (Array.isArray(response.blockedRegions)) {
-            acceptList(regions, response.blockedRegions, response.regionsRevision);
-        }
         showSaveStatus();
-        return {
-            success: true, data: currentSettings, revision: snapshots.snapshot()[MESSAGE_TYPES.SETTINGS_UPDATED],
-            ...(Array.isArray(response.blockedRegions) ? {
-                blockedRegions: listState[regions.field], regionsRevision: snapshots.snapshot()[regions.update]
-            } : {})
-        };
+        return response;
     } catch (error) {
         if (generation !== profileClient.state.generation) return { success: false };
         console.error('Failed to save settings:', error);
@@ -496,25 +403,6 @@ function setupEventListeners() {
         elements.optBadgeSize.disabled = false;
     });
 
-    elements.optCloudCache.addEventListener('change', async () => {
-        const enabled = elements.optCloudCache.checked;
-        elements.optCloudCache.disabled = true;
-        try {
-            const response = await browserAPI.runtime.sendMessage({
-                type: MESSAGE_TYPES.SET_CLOUD_CACHE_ENABLED, payload: { enabled }
-            });
-            if (!response?.success) throw new Error(response?.error || 'Save failed');
-            cloudEnabled = enabled;
-            showSaveStatus('Cloud preference saved');
-            await loadCloudCacheStatus();
-        } catch (error) {
-            elements.optCloudCache.checked = cloudEnabled;
-            showSaveStatus('Could not save the cloud preference. Please try again.', true);
-        } finally {
-            elements.optCloudCache.disabled = false;
-        }
-    });
-
     elements.btnClearCache.addEventListener('click', async () => {
         if (!confirm('Clear the local account cache? Your settings and filters will be kept. Account details will be fetched again as needed.')) return;
         elements.btnClearCache.disabled = true;
@@ -529,7 +417,6 @@ function setupEventListeners() {
             elements.btnClearCache.disabled = false;
         }
     });
-    elements.btnSyncToCloud.addEventListener('click', handleSyncToCloud);
     elements.btnExportCache.addEventListener('click', exportBackup);
     elements.btnImportData.addEventListener('click', () => elements.importFileInput.click());
     elements.importFileInput.addEventListener('change', async event => {
@@ -544,97 +431,18 @@ function setupEventListeners() {
     });
 }
 
-async function exportBackup() {
-    elements.btnExportCache.disabled = true;
-    try {
-        // Read every committed store. A failed read must never create an incomplete backup.
-        const sources = [
-            ['settings', MESSAGE_TYPES.GET_SETTINGS],
-            ...FILTER_SOURCES.map(source => [source.field, source.get]),
-            ['profiles', PROFILE_MESSAGES.EXPORT_PROFILES],
-            ['cache', MESSAGE_TYPES.GET_CACHE],
-            ['theme', MESSAGE_TYPES.GET_THEME],
-            ['cloudCacheEnabled', MESSAGE_TYPES.GET_CLOUD_CACHE_STATUS]
-        ];
-        const responses = await Promise.all(sources.map(([, type]) => profileClient.send({ type, payload: {} })));
-        const data = {};
-        for (const [index, [key]] of sources.entries()) {
-            const response = responses[index];
-            if (!response?.success) throw new Error(`Could not read ${key} for export`);
-            data[key] = key === 'theme' ? response.theme : key === 'cloudCacheEnabled' ? response.enabled : response.data;
-        }
-        const backup = { exportedAt: new Date().toISOString(), version: VERSION,
-            exportFormat: BACKUP_FORMAT, ...prepareBackupImport(data) };
-        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `x-posed-backup-${new Date().toISOString().split('T')[0]}.json`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showSaveStatus('Backup exported');
-    } catch (error) {
-        console.error('Failed to export data:', error);
-        showSaveStatus('Could not export a complete backup. Please try again.', true);
-    } finally {
-        elements.btnExportCache.disabled = false;
-    }
-}
-
-async function handleImportFile(file) {
-    const status = elements.importStatus;
-    const showStatus = (text, error = false) => {
-        status.textContent = text;
-        status.className = `import-status ${error ? 'error' : 'success'}`;
-        status.style.display = 'block';
-    };
-    try {
-        let data;
-        try { data = JSON.parse(await file.text()); }
-        catch { showStatus('Invalid JSON file. Please select an X-Posed backup.', true); return; }
-        if (!data || typeof data !== 'object' || Array.isArray(data) || (!data.version && !data.exportFormat)) {
-            showStatus('This does not appear to be an X-Posed backup file.', true);
-            return;
-        }
-        const payload = prepareBackupImport(data);
-        const entries = LISTS.filter(source => Array.isArray(payload[source.field]))
-            .map(source => `${data[source.field].length} ${source.label}`);
-        if (payload.settings) entries.unshift('Settings');
-        if (payload.profiles) entries.push(`${payload.profiles.profiles.length} saved profiles`);
-        if (Object.hasOwn(payload, 'theme')) entries.push(`Theme: ${payload.theme}`);
-        if (Object.hasOwn(payload, 'cloudCacheEnabled')) entries.push(`Community cache: ${payload.cloudCacheEnabled ? 'on' : 'off'}`);
-        if (Array.isArray(payload.cache)) entries.push(`${payload.cache.length} cached accounts`);
-        if (!confirm([
-            `Import backup from ${data.version ? `v${data.version}` : 'X-Posed'}?`,
-            ...entries,
-            'Included settings, preferences and filter lists will replace their current values. Fields missing from this backup will be kept. Cached accounts will be merged.',
-            'Continue?'
-        ].join('\n\n'))) return;
-        const response = await profileClient.send({ type: MESSAGE_TYPES.IMPORT_DATA, payload });
-        if (!response?.success) throw new Error(response?.error || 'Import failed');
-        const loaded = await loadConfiguration();
-        await Promise.all([loadCacheStats(), loadStatistics(), loadTheme(), loadCloudCacheStatus()]);
-        const skipped = response.skippedCache > 0
-            ? ` ${response.skippedCache} cached accounts were skipped because they were outdated, invalid or already up to date.` : '';
-        showStatus(loaded ? `Backup imported. Your settings and filters are up to date.${skipped}`
-            : 'Backup imported, but this page could not reload every setting. Please reload the page.', !loaded);
-    } catch (error) {
-        showStatus(`Import failed: ${error.message}`, true);
-    }
-}
-
 async function checkWhatsNew() {
     const banner = document.getElementById('whats-new-banner');
     const closeBtn = document.getElementById('whats-new-close');
-    
+
     if (!banner) return;
-    
+
     // Check URL parameter
     const urlParams = new URLSearchParams(window.location.search);
     const showWhatsNew = urlParams.get('whats-new') === 'true';
     const showWelcome = urlParams.get('welcome') === 'true';
     if (showWelcome) document.getElementById('release-heading').textContent = 'Welcome to X-Posed';
-    
+
     // Also check storage flag
     let storageShowWhatsNew = false;
     try {
@@ -643,19 +451,19 @@ async function checkWhatsNew() {
     } catch (e) {
         console.debug('Could not check whats-new storage flag');
     }
-    
+
     if (showWelcome || showWhatsNew || storageShowWhatsNew) {
         banner.style.display = 'block';
-        
+
         // Scroll to top to show banner
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        
+
         // Setup close button
         if (closeBtn) {
             closeBtn.addEventListener('click', async () => {
                 banner.style.display = 'none';
                 document.querySelector('.options-header h1')?.focus({ preventScroll: true });
-                
+
                 // Mark as seen
                 try {
                     await browserAPI.storage.local.set({
@@ -664,7 +472,7 @@ async function checkWhatsNew() {
                 } catch (e) {
                     console.debug('Could not save whats-new seen flag');
                 }
-                
+
                 // Read the current URL after the async write, preserving any
                 // settings shortcut or history navigation that happened meanwhile.
                 const newUrl = new URL(window.location.href);
@@ -678,10 +486,7 @@ async function checkWhatsNew() {
 
 async function loadCacheStats() {
     try {
-        const response = await browserAPI.runtime.sendMessage({
-            type: MESSAGE_TYPES.GET_CACHE,
-            payload: {}
-        });
+        const response = await browserAPI.runtime.sendMessage({ type: MESSAGE_TYPES.GET_CACHE_SUMMARY });
 
         if (response?.success) {
             elements.cacheSize.textContent = response.size || 0;
@@ -717,180 +522,12 @@ function applyTheme(theme) {
     document.documentElement.setAttribute('data-x-theme', theme === 'light' ? 'light' : 'dark');
 }
 
-/**
- * Load statistics data
- */
-async function loadStatistics() {
-    const host = document.getElementById('stats-panel-body');
-    if (!host) return;
-    statisticsView ||= mountStatistics(host);
-    await statisticsView.refresh();
-}
-
-/**
- * Load cloud cache status
- */
-async function loadCloudCacheStatus(committedEnabled) {
-    const retry = document.getElementById('cloud-status-retry');
-    if (retry) retry.disabled = true;
-    try {
-        const response = await browserAPI.runtime.sendMessage({
-            type: MESSAGE_TYPES.GET_CLOUD_CACHE_STATUS
-        });
-
-        if (!response?.success) throw new Error('Could not read cloud status');
-        // A storage notification can precede the worker's in-memory update.
-        // Its committed preference takes precedence over that older status reply.
-        const enabled = typeof committedEnabled === 'boolean' ? committedEnabled : response.enabled;
-        updateCloudCacheUI(enabled, response.configured, response.stats);
-        retry?.remove();
-
-        // Use the background's cached statistics. There is no cloud polling here.
-        if (enabled && response.configured) {
-            void fetchCloudServerStats();
-        }
-    } catch (error) {
-        console.error('Failed to load cloud cache status:', error);
-        elements.cloudStatusText.textContent = 'Could not load cloud status';
-        elements.cloudStatusIndicator.className = 'status-indicator status-unconfigured';
-        if (retry) retry.disabled = false;
-        else {
-            const button = document.createElement('button');
-            button.id = 'cloud-status-retry';
-            button.type = 'button';
-            button.className = 'btn btn-secondary btn-small';
-            button.textContent = 'Try again';
-            button.addEventListener('click', () => { void loadCloudCacheStatus(); });
-            document.getElementById('cloud-status').append(button);
-        }
-    }
-}
-
-/**
- * Fetch cloud server statistics (total entries)
- */
-async function fetchCloudServerStats() {
-    try {
-        const response = await browserAPI.runtime.sendMessage({
-            type: MESSAGE_TYPES.GET_CLOUD_SERVER_STATS
-        });
-
-        if (response?.success && response.serverStats) {
-            if (elements.cloudTotalEntries) {
-                const total = response.serverStats.totalEntries || 0;
-                // Exact number (no K/M abbreviation)
-                elements.cloudTotalEntries.textContent = Number(total).toLocaleString();
-            }
-        }
-    } catch (error) {
-        console.error('Failed to fetch cloud server stats:', error);
-        if (elements.cloudTotalEntries) {
-            elements.cloudTotalEntries.textContent = '-';
-        }
-    }
-}
-
-/**
- * Handle sync local cache to cloud
- */
-async function handleSyncToCloud() {
-    const btn = elements.btnSyncToCloud;
-    const status = elements.syncStatus;
-
-    if (!btn || !status) return;
-
-    // Disable button during sync
-    btn.disabled = true;
-    btn.textContent = 'Syncing...';
-    status.textContent = '';
-    status.className = 'sync-status';
-
-    try {
-        const response = await browserAPI.runtime.sendMessage({
-            type: MESSAGE_TYPES.SYNC_LOCAL_TO_CLOUD
-        });
-
-        if (response?.success && response.result) {
-            const { synced, skipped, errors } = response.result;
-            status.textContent = `✓ Synced ${synced} entries${skipped > 0 ? `, ${skipped} skipped` : ''}${errors > 0 ? `, ${errors} errors` : ''}`;
-            status.className = 'sync-status success';
-
-            // Refresh cloud stats
-            await loadCloudCacheStatus();
-            // loadCloudCacheStatus also refreshes the server total.
-        } else {
-            status.textContent = '✗ ' + (response?.error || 'Sync failed');
-            status.className = 'sync-status error';
-        }
-    } catch (error) {
-        status.textContent = '✗ ' + error.message;
-        status.className = 'sync-status error';
-    } finally {
-        // Re-enable button
-        btn.disabled = false;
-        btn.replaceChildren(dialogIcon('cloud', 16), document.createTextNode(' Sync Local Cache to Cloud'));
-    }
-}
-
-/**
- * Update cloud cache UI
- */
-function updateCloudCacheUI(enabled, configured, stats) {
-    cloudEnabled = enabled;
-    elements.optCloudCache.disabled = false;
-    if (elements.optCloudCache) {
-        elements.optCloudCache.checked = enabled;
-    }
-
-    // Update status indicator
-    if (elements.cloudStatusIndicator) {
-        elements.cloudStatusIndicator.className = 'status-indicator';
-        if (!configured) {
-            elements.cloudStatusIndicator.classList.add('status-unconfigured');
-            elements.cloudStatusText.textContent = 'Not Configured';
-        } else if (enabled) {
-            elements.cloudStatusIndicator.classList.add('status-enabled');
-            elements.cloudStatusText.textContent = 'Connected';
-        } else {
-            elements.cloudStatusIndicator.classList.add('status-disabled');
-            elements.cloudStatusText.textContent = 'Disabled';
-        }
-    }
-
-    // Show/hide unconfigured warning
-    if (elements.cloudUnconfigured) {
-        elements.cloudUnconfigured.style.display = configured ? 'none' : 'block';
-    }
-
-    // Show/hide stats
-    if (elements.cloudStats) {
-        elements.cloudStats.style.display = enabled && configured ? 'grid' : 'none';
-    }
-
-    // Show/hide actions
-    if (elements.cloudActions) {
-        elements.cloudActions.style.display = enabled && configured ? 'flex' : 'none';
-    }
-
-    // Reset cloud total if not enabled
-    if (elements.cloudTotalEntries && (!enabled || !configured)) {
-        elements.cloudTotalEntries.textContent = '-';
-    }
-    
-    // Update stats values
-    if (stats) {
-        if (elements.cloudLookups) elements.cloudLookups.textContent = stats.lookups || 0;
-        if (elements.cloudHits) elements.cloudHits.textContent = stats.hits || 0;
-        if (elements.cloudContributions) elements.cloudContributions.textContent = stats.contributions || 0;
-    }
-}
-
 async function loadRateLimitStatus() {
     try {
         const response = await browserAPI.runtime.sendMessage({
             type: MESSAGE_TYPES.GET_RATE_LIMIT_STATUS
         });
-        
+
         if (typeof response?.isRateLimited === 'boolean') {
             updateRateLimitBanner(response);
         }
@@ -905,21 +542,21 @@ async function loadRateLimitStatus() {
 function updateRateLimitBanner(status) {
     const banner = elements.rateLimitBanner;
     const timeEl = elements.rateLimitTime;
-    
+
     if (!banner) return;
-    
+
     if (status.isRateLimited) {
         banner.style.display = 'flex';
         banner.className = 'rate-limit-banner rate-limited';
         banner.querySelector('.rate-limit-icon').replaceChildren(dialogIcon('warn', 18));
         banner.querySelector('.rate-limit-title').textContent = 'Rate Limited';
-        
+
         if (timeEl) timeEl.textContent = 'Waiting for X to allow requests again';
         if (timeEl && status.resetTime) {
             const resetDate = new Date(status.resetTime);
             const now = new Date();
             const diffMs = resetDate - now;
-            
+
             if (diffMs > 0) {
                 const minutes = Math.ceil(diffMs / 60000);
                 timeEl.textContent = `Resets in ~${minutes} minute${minutes !== 1 ? 's' : ''}`;
@@ -945,7 +582,7 @@ function updateRateLimitBanner(status) {
 function startRateLimitMonitor() {
     // Update every 10 seconds
     rateLimitMonitorInterval = setInterval(loadRateLimitStatus, TIMING.RATE_LIMIT_CHECK_MS);
-    
+
     // Cleanup on page unload
     window.addEventListener('beforeunload', () => {
         if (rateLimitMonitorInterval) {

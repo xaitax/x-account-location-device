@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseAst } from 'rollup/parseAst';
 
+const viewSource = fs.readFileSync(new URL('../src/content/hovercard-view.js', import.meta.url), 'utf8');
 const hoverSource = fs.readFileSync(new URL('../src/content/hovercard.js', import.meta.url), 'utf8');
 const imageSource = fs.readFileSync(new URL('../src/content/hovercard-image.js', import.meta.url), 'utf8');
 const tooltipSource = fs.readFileSync(new URL('../src/content/hovercard-tooltip.js', import.meta.url), 'utf8');
@@ -33,7 +34,7 @@ const exportMethods = ['_createImageState', '_renderImageState', '_renderAllowli
     assert.ok(method, `Exercise the actual production ${name} method`);
     return hoverSource.slice(method.start, method.end);
 }).join('\n');
-const production = functions(hoverSource, ['safeText', 'createEl', 'profileUrlForUserId', 'createUserIdValue', 'patchCardNode']) +
+const production = functions(viewSource, ['safeText', 'createEl', 'profileUrlForUserId', 'createUserIdValue', 'patchCardNode']) +
     '\n' + imageConstants + '\n' + functions(imageSource, ['localPaint', 'copyStyles', 'trustedArtwork', 'createSnapshot']) +
     `\nclass ExportControl { ${exportMethods}\n_isCurrentImageState() { return false; }\n_isCurrentAllowlist() { return false; }\n_exportImage(_state, action) { this.lastAction = action; } }`;
 

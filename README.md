@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md">Version 5.0</a> ·
+  <a href="CHANGELOG.md">Version 5.1</a> ·
   <a href="#install">Install</a> ·
   <a href="#what-the-badge-shows">Badges</a> ·
   <a href="#account-cards">Account cards</a> ·
@@ -48,7 +48,7 @@ X-Posed is a free, open-source browser extension. It brings the information from
 
 Install it, reload X and browse while signed in. Badges appear as you scroll, in X’s classic design and in the new design X is rolling out, with nothing to switch. A short setup guide opens after installing: it explains the badge and the account card, blocks countries or whole regions with a tap, and lets you choose Hide or Highlight. Open it again anytime from **Setup guide** in the popup or **Settings → About**. To fine-tune your feed later, choose **Manage filters** in the extension popup.
 
-This README describes source version 5.0.0; store updates roll out separately. To run your own build, see [Build from source](#build-from-source).
+This README describes source version 5.1.0. Store updates roll out separately. To run your own build, see [Build from source](#build-from-source).
 
 **iPhone and iPad:** the separate [X-Posed Location](https://apps.apple.com/us/app/x-posed-location/id6755918713) app looks up usernames. It isn't the browser extension and doesn't change your timeline.
 
@@ -63,7 +63,7 @@ This README describes source version 5.0.0; store updates roll out separately. T
 
 | Part | What it means |
 | --- | --- |
-| Flag | The country or region X reports: 250+ countries and territories, plus 16 regional labels such as Europe or South Asia |
+| Flag, globe or short label | The location X reports, covering 250+ countries and territories and 16 regions such as Europe or South Asia |
 | Apple, Android or globe | The account connects through the App Store, Google Play or the web |
 | Amber shield | X marks the location as possibly inaccurate |
 | Share | Turns the post into an image with its context |
@@ -71,7 +71,9 @@ This README describes source version 5.0.0; store updates roll out separately. T
 
 Badges appear wherever names do: in your timeline, replies and quoted posts, on profiles, and in lists like Followers and Following. They follow X's light or dark theme, come in three sizes, and can drop their background for icons only. Preview your choice in **Settings → Display**.
 
-They also appear in identifiable one-to-one **Chat** headers, inbox rows and message requests. Open the badge for the same account card. If X hasn't provided a reliable account identity, the sender stays unmarked.
+Regions share three globe views (🌍, 🌎 and 🌏). To tell nearby regions apart at a glance, turn on **Settings → Display → Use short region labels**. For example, Southeast Asia becomes **SEA** and South Asia becomes **SAS**. Europe keeps its 🇪🇺 flag and country flags stay the same.
+
+Badges also appear in identifiable one-to-one **Chat** headers, inbox rows and message requests. Open the badge for the same account card. If X hasn't provided a reliable account identity, the sender stays unmarked.
 
 ## Account cards
 
@@ -88,7 +90,11 @@ Hover, click or tap a badge to see what X's **About this account** page knows, w
 
 Choose what to match, then **Hide** matching posts or **Highlight** them with an amber edge. Filters only change what you see. Nobody is blocked, muted or notified on X. Changes apply at once, including to posts already on the page.
 
-Open the editor from **Manage filters** in the popup, **Settings → Blocking**, or the **Blocking** link X-Posed can add to X's sidebar. Switch between Hide and Highlight right in the popup, under **Matching posts**.
+Open the editor from **Manage filters** in the popup, **Settings → Blocking**, or the **Blocking** link X-Posed can add to X's sidebar. Switch the profile’s default between Hide and Highlight right in the popup.
+
+### Filter only replies
+
+Turn on **Blocking → Behavior → Filter only replies in open threads** to apply all filters, including account and language filters, only to direct and nested replies to the post you open. Home, Lists, the opened post and earlier posts in the conversation stay visible. X-Posed leaves a post alone if it cannot confirm the reply chain from data X has loaded. Reopen a thread if you enabled this while reading it.
 
 ### Keep different filter profiles
 
@@ -99,6 +105,8 @@ Each X account remembers its choice, and any account can use any saved profile. 
 ### Block whole countries and regions
 
 This is where most people start. Pick any of 250+ countries and territories, or one of the 16 regions X reports, such as South Asia or Africa. A region filter matches X's label, and you decide whether it also covers all, some or none of the countries inside it.
+
+Select a country in **Add filter → Countries** or find it in **Saved filters**. Choose **Default**, **Hide** or **Highlight** for that country. For example, you can hide posts from Japan and highlight posts from France. Changing the profile default later affects only countries set to **Default**.
 
 Turn on **Use device country** to go by the app store an account connects through, not only the location it shows. X's location warnings can count as a match too.
 
@@ -142,13 +150,14 @@ Turn on **Use device country** to go by the app store an account connects throug
 A match on any applicable rule is enough.
 
 - **Regions can include countries.** Expand a region under **Add filter → Regions** to browse its flags. Choose individual countries, or enable **Include countries** to select them all; either action automatically enables the region. Customize the list with individual checkboxes or **All / None**. Existing filters stay label-only until you opt in. Regions can overlap, so excluding a country in one does not override another matching filter. Membership follows [UN M49 geography](https://unstats.un.org/unsd/methodology/m49/) with documented composite groups, not a claim about X's boundaries. Antarctica remains country-only.
+- **Country choices take priority over regions.** If a region covers France, adding France separately and choosing **Highlight** overrides the region for France. An independent filter that hides the post still applies. **Highlight matching posts in Lists** also applies to countries set to **Hide**.
 - **Choose the location source.** Enable **Behavior → Use device country when available** to use a country from the connection-source label, falling back to the account location. This affects both flags and country/region filters.
 - **Location filters can skip unverified accounts.** Enable **Behavior → Limit location filters to verified accounts** so country and region filters match only accounts with a blue, gold or grey checkmark. Your other filters still apply to every account.
 - **Always Show takes priority.** Exempt accounts from its tab or their account card. Your own recognized account is exempt too. New installs include `@xaitax` in Always Show; removing it is respected.
 - **Accounts you follow can be exempt too.** Enable **Always Show → Always show accounts I follow**, off by default. It applies as X loads follow status; already-loaded accounts may need a refresh or further browsing. Confirmed followed accounts bypass filters, while unknown status uses normal filtering. No extra requests are made, and **Use profile details** can remain off. Follow status stays in page-session memory, is cleared when the signed-in account changes, and is never uploaded or backed up. Only the preference is included in backups. Quoted authors are checked independently.
 - **Quotes keep their own rules by default.** A matching quoted account can collapse independently, with a **Show quoted post** control and the matching reasons. Language and location-warning filters apply to the enclosing post, not independently to its quoted author.
 - **Hide related posts, optionally.** Enable **Behavior → Hide replies and quotes of filtered posts** to collapse whole replies and quotes, even when their source is only highlighted. Each gets a reason and **Show post** control. This uses relationships X already loads, without extra requests. Unknown sources keep normal filtering, and existing exceptions still apply. Authors are not added to your filters.
-- **Opened posts respect explicit account filters.** Broad filters highlight a deliberately opened main post rather than hiding it, but a direct account filter still hides it in Hide mode. Replies retain their normal rules. Posts you explicitly reveal stay readable, and matching accounts in people lists are highlighted, never removed.
+- **Opened posts are usually kept visible.** With replies-only mode off, broad filters highlight a post you open directly. An explicit account filter can still hide it in Hide mode. Posts you reveal stay readable. Matching accounts in people lists can be highlighted and always stay visible.
 - **Missing information is not guessed.** Language filtering uses X's displayed-text language marker; auto-translation can make the original language unavailable. Unknown languages are not filtered, and government status requires the account's own grey checkmark.
 
 **Domains and exact URLs.** Under **Add filter → Domains & URLs**, `example.com` matches that site and its subdomains. `example.com/channel` becomes an exact rule for `https://example.com/channel`, not the whole site. An explicit HTTP(S) URL, query or fragment also creates an exact rule. Exact rules preserve the hostname, scheme, path case, trailing slash, query and fragment after standard URL parsing. They do not include child pages. Redirects and short links are not followed; unavailable destinations stay unknown. Bio-text and link filters each have a default-off option to also check self-written **profile location text**, which is separate from X's account-country label.
@@ -238,10 +247,10 @@ Use Node.js 18 or newer and npm.
 git clone https://github.com/xaitax/x-account-location-device.git
 cd x-account-location-device/extension
 npm ci
-npm run lint
-npm run build
-npm run check:build
+npm run verify
 ```
+
+Run `npm test` for the offline source checks alone. `npm run verify` also lints the source, builds Chrome and Firefox and validates both outputs. New `scripts/check-*.mjs` source checks run automatically.
 
 - **Chrome:** open `chrome://extensions`, enable Developer mode, select **Load unpacked**, and choose `extension/dist/chrome`.
 - **Firefox:** open `about:debugging`, choose **This Firefox → Load Temporary Add-on**, and select `extension/dist/firefox/manifest.json`. This development installation is temporary.

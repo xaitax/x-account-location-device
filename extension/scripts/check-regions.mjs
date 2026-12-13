@@ -3,6 +3,7 @@
  * Run with `npm run check:regions`; no browser, network or additional dependencies.
  */
 import assert from 'node:assert/strict';
+import { locationIcon } from '../src/content/icons.js';
 import {
     COUNTRY_FLAGS, COUNTRY_LIST, DEFAULT_SETTINGS, REGION_LIST, STORAGE_KEYS, canonicalCountry
 } from '../src/shared/constants.js';
@@ -29,6 +30,40 @@ const ownEntries = value => Object.fromEntries(Object.entries(value));
 const regionKeys = new Set(REGION_LIST.map(region => region.key));
 const countryKeys = new Set(COUNTRY_LIST);
 const strict = value => normalizeRegionCountrySelections(value, { strict: true });
+
+check('Regional badges use the matching Twemoji globe or distinct labels and preserve flags', () => {
+    const previous = globalThis.document;
+    globalThis.document = { createElement: () => ({
+        classList: { add() {} },
+        appendChild(child) { this.image = child; },
+        addEventListener(event, callback) { this[event] = callback; }
+    }) };
+    try {
+        const labels = new Set();
+        for (const { key, name, short, flag } of REGION_LIST) {
+            if (key === 'europe') continue;
+            const icon = locationIcon(name, false);
+            assert.equal(icon.image.src, 'https://abs-0.twimg.com/emoji/v2/svg/' + flag.codePointAt(0).toString(16) + '.svg');
+            icon.image.error();
+            assert.equal(icon.textContent, flag);
+            assert.match(short, /^[A-Z]{2,4}$/);
+            assert.equal(locationIcon(key, true).textContent, short);
+            labels.add(short);
+        }
+        assert.equal(labels.size, REGION_LIST.length - 1);
+        assert.equal(locationIcon('Southeast Asia', true).textContent, 'SEA');
+        for (const setting of [true, false]) {
+            assert.match(locationIcon('Europe', setting).image.src, /1f1ea-1f1fa\.svg$/);
+            assert.match(locationIcon('Japan', setting).image.src, /1f1ef-1f1f5\.svg$/);
+            assert.equal(locationIcon('Unknown', setting).textContent, '🌍');
+        }
+    } finally {
+        if (previous === undefined) delete globalThis.document;
+        else globalThis.document = previous;
+    }
+    assert.equal(DEFAULT_SETTINGS.shortRegionLabels, false);
+    assert.equal(prepareBackupImport({ settings: { shortRegionLabels: true } }).settings.shortRegionLabels, true);
+});
 
 check('All 16 regions contain only unique, canonical country/territory entries', () => {
     assert.equal(regionKeys.size, 16);

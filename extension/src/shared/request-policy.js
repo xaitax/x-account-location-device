@@ -36,8 +36,11 @@ export function readRateLimitReset(headers, now = Date.now()) {
 }
 
 /** Bound the whole operation, including response decoding, and always clear its timer. */
-export async function withRequestTimeout(operation, timeoutMs, createTimeoutError = () => new RequestTimeoutError()) {
+export async function withRequestTimeout(operation, timeoutMs, createTimeoutError = () => new RequestTimeoutError(), cancelSignal) {
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (cancelSignal?.aborted) cancel();
+    else cancelSignal?.addEventListener('abort', cancel, { once: true });
     let timer;
     try {
         return await Promise.race([
@@ -51,6 +54,7 @@ export async function withRequestTimeout(operation, timeoutMs, createTimeoutErro
         ]);
     } finally {
         clearTimeout(timer);
+        cancelSignal?.removeEventListener('abort', cancel);
     }
 }
 

@@ -3,11 +3,18 @@ import { FILTER_SOURCES } from '../shared/filter-registry.js';
 import { normalizeAccountId, canonicalCountry } from '../shared/constants.js';
 import {
     DEFAULT_PROFILE_ID, PROFILE_STORAGE_KEY, PROFILE_LIMITS, isProfileId, profileName,
-    profileSettings, profileFilters, normalizeProfileRule, normalizeProfilesBackup, checkProfileGrowth
+    profileSettings, profileFilters, normalizeProfileRule, normalizeCountryActions, normalizeProfilesBackup, checkProfileGrowth
 } from '../shared/profiles.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const unchanged = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+// Resolve inside the serialized edit, since a queued deletion may have won.
+function profileForUpdate(state, id) {
+    const profile = state.profiles.find(item => item.id === id);
+    if (!profile) throw new Error('This profile no longer exists.');
+    return profile;
+}
 
 export class ProfileStore {
     constructor(storage, { getSettings, getFilters, getGlobalRevision = () => 0, createId = () => crypto.randomUUID() }) {
@@ -63,14 +70,24 @@ export class ProfileStore {
         return operation;
     }
 
-    context(accountId = null, requestedProfileId = null) {
+    // Only return store-owned records to internal readers. Snapshots crossing
+    // a message boundary still get independent copies of settings and lists.
+    #resolve(accountId = null, requestedProfileId = null) {
         if (!this.state) throw new Error('Profiles are not loaded.');
         if (accountId !== null && !normalizeAccountId(accountId)) throw new TypeError('Invalid X account ID.');
         if (requestedProfileId !== null && !isProfileId(requestedProfileId)) throw new TypeError('Invalid profile ID.');
         const id = requestedProfileId || (accountId ? this.state.accounts[accountId] : this.state.editorProfileId) || DEFAULT_PROFILE_ID;
         const profile = this.state.profiles.find(item => item.id === id);
         if (!profile) throw Object.assign(new Error('This profile no longer exists.'), { code: 'PROFILE_NOT_FOUND' });
-        return { accountId, profileId: id };
+        return profile;
+    }
+
+    context(accountId = null, requestedProfileId = null) {
+        return { accountId, profileId: this.#resolve(accountId, requestedProfileId).id };
+    }
+
+    needsAffiliation({ accountId, profileId }) {
+        return this.#resolve(accountId, profileId).filters.blockedAffiliations.length > 0;
     }
 
     catalog() {
@@ -78,10 +95,11 @@ export class ProfileStore {
             accounts: { ...this.state.accounts }, editorProfileId: this.state.editorProfileId, revision: this.state.revision };
     }
 
-    snapshot(context) {
-        const { profileId } = this.context(context.accountId, context.profileId);
-        const profile = this.state.profiles.find(item => item.id === profileId);
-        return { settings: { ...this.getSettings(), ...clone(profile.settings) }, filters: clone(profile.filters),
+    snapshot({ accountId, profileId }) {
+        const profile = this.#resolve(accountId, profileId);
+        // Rules are normalized strings. Copy each list without serializing its contents.
+        const filters = Object.fromEntries(FILTER_SOURCES.map(({ field }) => [field, profile.filters[field].slice()]));
+        return { settings: { ...this.getSettings(), ...clone(profile.settings) }, filters,
             revision: this.state.revision, globalRevision: this.getGlobalRevision() };
     }
 
@@ -93,7 +111,7 @@ export class ProfileStore {
     select(accountId, profileId) {
         this.context(accountId, profileId);
         return this.commit(next => {
-            if (!next.profiles.some(item => item.id === profileId)) throw new Error('This profile no longer exists.');
+            profileForUpdate(next, profileId);
             if (accountId) next.accounts[accountId] = profileId;
             next.editorProfileId = profileId;
         });
@@ -119,8 +137,7 @@ export class ProfileStore {
     rename(context, name) {
         name = profileName(name);
         return this.commit(next => {
-            const profile = next.profiles.find(item => item.id === context.profileId);
-            if (!profile) throw new Error('This profile no longer exists.');
+            const profile = profileForUpdate(next, context.profileId);
             if (next.profiles.some(item => item.id !== profile.id && item.name.toLowerCase() === name.toLowerCase())) {
                 throw new Error('A profile with this name already exists.');
             }
@@ -131,7 +148,7 @@ export class ProfileStore {
     remove(context) {
         if (context.profileId === DEFAULT_PROFILE_ID) throw new Error('The Default profile cannot be deleted.');
         return this.commit(next => {
-            if (!next.profiles.some(item => item.id === context.profileId)) throw new Error('This profile no longer exists.');
+            profileForUpdate(next, context.profileId);
             next.profiles = next.profiles.filter(item => item.id !== context.profileId);
             for (const id of Object.keys(next.accounts)) {
                 if (next.accounts[id] === context.profileId) next.accounts[id] = DEFAULT_PROFILE_ID;
@@ -143,8 +160,7 @@ export class ProfileStore {
     updateSettings(context, patch) {
         const update = profileSettings(patch, { partial: true });
         return this.commit(next => {
-            const profile = next.profiles.find(item => item.id === context.profileId);
-            if (!profile) throw new Error('This profile no longer exists.');
+            const profile = profileForUpdate(next, context.profileId);
             profile.settings = { ...profile.settings, ...update };
         });
     }
@@ -162,8 +178,7 @@ export class ProfileStore {
         region = canonicalRegion(region);
         profileSettings({ regionCountrySelections: { [region]: [] } }, { partial: true });
         return this.commit(next => {
-            const profile = next.profiles.find(item => item.id === context.profileId);
-            if (!profile) throw new Error('This profile no longer exists.');
+            const profile = profileForUpdate(next, context.profileId);
             const selections = { ...profile.settings.regionCountrySelections };
             if (countries === null) delete selections[region];
             else selections[region] = countries;
@@ -172,22 +187,43 @@ export class ProfileStore {
         });
     }
 
-    updateFilter(context, source, { action, value, values }) {
+    /** Change one country without overwriting concurrent edits to the rest of the profile. */
+    updateCountryAction(context, { country, mode }) {
+        const key = canonicalCountry(country);
+        const action = mode === 'default' ? null : normalizeCountryActions({ [key]: mode });
+        return this.commit(next => {
+            const profile = profileForUpdate(next, context.profileId);
+            if (!profile.filters.blockedCountries.includes(key)) throw new Error('Select the country first.');
+            if (action) Object.assign(profile.settings.countryActions, action);
+            else delete profile.settings.countryActions[key];
+        });
+    }
+
+    updateFilter(context, source, { action, value, values, countryMode }) {
         if (!FILTER_SOURCES.some(item => item.field === source.field)) throw new TypeError('Invalid filter category.');
         const list = action === 'set' ? profileFilters({ [source.field]: values === undefined ? [] : values })[source.field] : null;
         const normalized = ['add', 'remove', 'toggle'].includes(action) ? normalizeProfileRule(source, value) : null;
         if (normalized === '') throw new TypeError('Invalid filter.');
+        const country = source.field === 'blockedCountries';
+        const restore = country && action === 'add' && countryMode !== undefined
+            ? normalizeCountryActions({ [normalized]: countryMode }) : null;
         if (!['set', 'clear', 'add', 'remove', 'toggle'].includes(action)) throw new TypeError('Invalid filter action.');
         return this.commit(next => {
-            const profile = next.profiles.find(item => item.id === context.profileId);
-            if (!profile) throw new Error('This profile no longer exists.');
-            const rules = new Set(profile.filters[source.field]);
+            const profile = profileForUpdate(next, context.profileId);
             if (action === 'set') profile.filters[source.field] = list;
             else if (action === 'clear') profile.filters[source.field] = [];
             else {
+                const rules = new Set(profile.filters[source.field]);
+                if (restore && !rules.has(normalized)) Object.assign(profile.settings.countryActions, restore);
                 if (action === 'remove' || (action === 'toggle' && rules.has(normalized))) rules.delete(normalized);
                 else rules.add(normalized);
                 profile.filters[source.field] = [...rules];
+            }
+            if (country) {
+                const modes = profile.settings.countryActions;
+                for (const key of Object.keys(modes)) {
+                    if (!profile.filters.blockedCountries.includes(key)) delete modes[key];
+                }
             }
         });
     }
@@ -205,8 +241,9 @@ export class ProfileStore {
             if (Object.hasOwn(filters, source.field)) lists[source.field] = profileFilters({ [source.field]: filters[source.field] })[source.field];
         }
         return this.commit(next => {
-            const profile = next.profiles.find(item => item.id === context.profileId);
-            if (!profile) throw new Error('This profile no longer exists.');
+            const profile = profileForUpdate(next, context.profileId);
+            // Replacing countries from an older backup must not inherit today's overrides.
+            if (lists.blockedCountries && !patch.countryActions) patch.countryActions = {};
             profile.settings = { ...profile.settings, ...patch };
             profile.filters = { ...profile.filters, ...lists };
         }, { lists: false });

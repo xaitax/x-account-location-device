@@ -180,6 +180,15 @@
 .x-info-badge .x-badge-details:focus-visible,
 .x-info-badge .x-capture-btn:focus-visible { outline: 2px solid var(--xp-accent); outline-offset: 2px; }
 .x-info-badge .x-flag { display: inline-flex; align-items: center; justify-content: center; width: var(--xp-badge-icon); height: var(--xp-badge-icon); line-height: 1; }
+.x-info-badge .x-region-label {
+    width: auto;
+    font-size: calc(var(--xp-badge-icon) - 4px);
+    font-weight: 700;
+    letter-spacing: .025em;
+    line-height: 1;
+    white-space: nowrap;
+    direction: ltr;
+}
 .x-info-badge .x-flag-emoji { width: var(--xp-badge-icon); height: var(--xp-badge-icon); display: block; border-radius: 2px; }
 .x-info-badge .x-device { display: inline-flex; color: inherit; }
 .x-info-badge .x-device svg { width: var(--xp-badge-icon); height: var(--xp-badge-icon); display: block; }

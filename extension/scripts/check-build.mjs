@@ -1,5 +1,6 @@
 /** Validate local browser artifacts without loading an account or contacting a service. */
 import fs from 'node:fs';
+import { parseAst } from 'rollup/parseAst';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -24,11 +25,23 @@ for (const browser of browsers) {
     for (const asset of [...styles, 'popup/popup.html', 'popup/popup.css', 'options/options.html', 'options/options.css', 'welcome/welcome.html', 'welcome/welcome.css']) {
         assert.ok(read(`src/${asset}`).equals(read(`${prefix}${asset}`)), `${browser}: stale ${asset}`);
     }
-    const scripts = ['background.js', 'content.js', 'page-script.js', 'popup/popup.js', 'options/options.js', 'welcome/welcome.js'];
+    const scripts = ['background.js', 'content.js', 'page-script.js', 'popup/popup.js', 'options/options.js', 'options/statistics-chunk.js', 'options/graphite-dialog-chunk.js', 'welcome/welcome.js'];
     for (const script of scripts) {
         const code = read(`${prefix}${script}`).toString('utf8');
         assert.ok(!code.includes('__BUILD_VERSION__'), `${browser}: unresolved build version in ${script}`);
-        new Function(code); // Parse the IIFE, never execute it.
+        if (script.startsWith('options/')) {
+            const module = parseAst(code);
+            const dependencies = module.body.filter(node => node.type === 'ImportDeclaration').map(node => node.source.value);
+            assert.ok(dependencies.every(file => file === './options.js'), 'Only local panel modules may reuse the entry');
+            if (script === 'options/options.js') {
+                assert.equal(dependencies.length, 0);
+                assert.match(code, /import\(["']\.\/statistics-chunk\.js["']\)/, 'Statistics must stay on demand');
+                assert.match(code, /import\(["']\.\/graphite-dialog-chunk\.js["']\)/, 'Blocking must stay on demand');
+                assert.match(read(prefix + 'options/options.html').toString(), /<script src="options\.js" type="module">/);
+            }
+        } else {
+            new Function(code); // Parse the IIFE, never execute it.
+        }
     }
     for (const entry of manifest.content_scripts) {
         for (const script of entry.js || []) assert.ok(fs.existsSync(path.join(root, prefix, script)));

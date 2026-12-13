@@ -25,7 +25,7 @@
                                 <circle class="whats-new-orbit-dot" cx="28.3" cy="52.1" r="3"/>
                             </g>
                         </svg>
-                        <span class="whats-new-number" data-release-version="short">5.0</span>
+                        <span class="whats-new-number" data-release-version></span>
                         <svg class="whats-new-orbit whats-new-orbit-front" viewBox="0 0 240 150" focusable="false">
                             <g transform="rotate(-14 120 75)">
                                 <path class="whats-new-orbit-ring" pathLength="1" d="M 232 75 A 112 40 0 0 1 8 75"/>
@@ -35,10 +35,10 @@
                     </div>
                     <div class="whats-new-intro">
                         <h2 id="whats-new-title">
-                            <span class="whats-new-kicker"><span id="release-heading">What’s new in X-Posed</span><span class="visually-hidden"> <span data-release-version="short">5.0</span>:</span></span>
-                            <span class="whats-new-headline">Ready for X’s new design</span>
+                            <span class="whats-new-kicker"><span id="release-heading">What’s new in X-Posed</span><span class="visually-hidden"> <span data-release-version></span>.</span></span>
+                            <span class="whats-new-headline">More control over your feed</span>
                         </h2>
-                        <p class="whats-new-subtitle">X is moving everyone to a rebuilt website. X-Posed now works in both the classic and the new design and recognizes which one each tab shows, so there’s nothing to switch.</p>
+                        <p class="whats-new-subtitle">Your saved filters still work as before. Now you can make exceptions for individual countries or filter replies without changing Home.</p>
                         <div class="whats-new-actions">
                             <a href="https://github.com/xaitax/x-account-location-device/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="whats-new-changelog">Full changelog &amp; credits</a>
                         </div>
@@ -46,25 +46,26 @@
                 </div>
 
                 <div class="whats-new-features">
-                    <section class="whats-new-feature" aria-labelledby="whats-new-rules-title">
-                        <h3 id="whats-new-rules-title"><span class="settings-icon" data-settings-icon="userCircle" aria-hidden="true"></span>New account rules</h3>
-                        <p>Catch accounts that joined X in the last days you choose, or that still use X’s default picture. Combine them with any other account rule.</p>
-                        <a href="#panel-blocking" class="whats-new-open whats-new-link" data-target="panel-blocking" data-blocking-tab="add" data-blocking-editor="accounts">Open account rules<span class="settings-icon" data-settings-icon="chevronRight" aria-hidden="true"></span></a>
+                    <section class="whats-new-feature" aria-labelledby="whats-new-countries-title">
+                        <h3 id="whats-new-countries-title"><span class="settings-icon" data-settings-icon="globe" aria-hidden="true"></span>Mix Hide and Highlight</h3>
+                        <p>Hide posts from one country and highlight posts from another. Select a country to see its options.</p>
+                        <a href="#panel-blocking" class="whats-new-open whats-new-link" data-target="panel-blocking" data-blocking-tab="add" data-blocking-editor="countries" data-focus-id="x-g-editor-title">Choose countries<span class="settings-icon" data-settings-icon="chevronRight" aria-hidden="true"></span></a>
                     </section>
 
-                    <section class="whats-new-feature" aria-labelledby="whats-new-verified-title">
-                        <h3 id="whats-new-verified-title"><span class="settings-icon" data-settings-icon="verified" aria-hidden="true"></span>Verified accounts only</h3>
-                        <p>Location filters can match only accounts with a checkmark. Everyone else from the places you filter stays visible.</p>
-                        <a href="#panel-blocking" class="whats-new-open whats-new-link" data-target="panel-blocking" data-blocking-tab="behavior" data-focus-id="x-g-behavior-locationFiltersVerifiedOnly">Open Behavior<span class="settings-icon" data-settings-icon="chevronRight" aria-hidden="true"></span></a>
+                    <section class="whats-new-feature" aria-labelledby="whats-new-replies-title">
+                        <h3 id="whats-new-replies-title"><span class="settings-icon" data-settings-icon="messageCircle" aria-hidden="true"></span>Filter replies only</h3>
+                        <p>Apply filters only to replies under posts you open. Home, Lists and the original post stay visible.</p>
+                        <a href="#panel-blocking" class="whats-new-open whats-new-link" data-target="panel-blocking" data-blocking-tab="behavior" data-focus-id="x-g-behavior-repliesOnly">Open reply settings<span class="settings-icon" data-settings-icon="chevronRight" aria-hidden="true"></span></a>
                     </section>
 
-                    <section class="whats-new-feature" aria-labelledby="whats-new-popup-title">
-                        <h3 id="whats-new-popup-title"><span class="settings-icon" data-settings-icon="chart" aria-hidden="true"></span>A clearer popup</h3>
-                        <p>Click X-Posed in your toolbar to see how many posts your filters caught and where they came from, switch Hide or Highlight, and open your filters.</p>
+                    <section class="whats-new-feature" aria-labelledby="whats-new-regions-title">
+                        <h3 id="whats-new-regions-title"><span class="settings-icon" data-settings-icon="tag" aria-hidden="true"></span>Clearer region badges</h3>
+                        <p>See the relevant side of the globe or use short labels like <strong>SEA</strong> for Southeast Asia.</p>
+                        <a href="#panel-display" class="whats-new-open whats-new-link" data-target="panel-display" data-focus-id="opt-region-labels">See badge options<span class="settings-icon" data-settings-icon="chevronRight" aria-hidden="true"></span></a>
                     </section>
                 </div>
 
-                <p class="whats-new-also"><strong>Also in 5.0:</strong> hidden posts no longer leave gaps in conversations, flags are back in Chat inboxes, and the popup tells you when X limits lookups.</p>
+                <p class="whats-new-also"><strong>Also in <span data-release-version></span></strong> · Chat badges are back, hidden posts no longer leave gaps on X’s new timeline, and Settings counts cached accounts faster.</p>
 
                 <aside class="whats-new-cta" aria-labelledby="whats-new-support-title">
                     <span class="whats-new-support-icon" aria-hidden="true"><span class="settings-icon" data-settings-icon="heart"></span></span>
@@ -200,6 +201,12 @@
                             </div>
                             <div class="badge-preview-example" id="badge-preview-example" role="img" aria-label="Badge preview loading" hidden>
                                 <span class="badge-preview-handle">@example</span>
+                                <template id="preview-flag">
+                                    <svg class="x-flag-emoji" viewBox="0 0 32 32" aria-hidden="true">
+                                        <rect width="32" height="32" fill="#da291c"/>
+                                        <path fill="#fff" d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/>
+                                    </svg>
+                                </template>
                                 <span class="x-info-badge" id="badge-preview-badge"></span>
                             </div>
                         </div>
@@ -231,6 +238,16 @@
                             </div>
                             <label class="toggle">
                                 <input type="checkbox" id="opt-flags" aria-label="Show Country Flags" checked>
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="option-row">
+                            <div class="option-info">
+                                <span class="option-label">Use short region labels</span>
+                                <span class="option-description" id="region-label-help">For regions such as Southeast Asia, show SEA instead of 🌏. Country flags stay the same.</span>
+                            </div>
+                            <label class="toggle">
+                                <input type="checkbox" id="opt-region-labels" aria-label="Use short region labels" aria-describedby="region-label-help">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -482,7 +499,7 @@
                 </h2>
 
                 <div class="about-info">
-                    <p><strong>X-Posed</strong> v<span id="version">5.0.0</span></p>
+                    <p><strong>X-Posed</strong> v<span id="version"></span></p>
                     <p class="text-muted">See where X users are located and what devices they use.</p>
                     
                     <div class="about-links">

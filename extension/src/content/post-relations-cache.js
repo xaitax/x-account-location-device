@@ -3,6 +3,9 @@ import { POST_RELATION_LIMITS, isPostId, normalizePostRelation, mergePostRelatio
 import { isFollowingViewer } from '../shared/following-data.js';
 
 const posts = new Map();
+// One open thread at a time. Cache results only for observed IDs, never DOM nodes.
+const replyScope = new Map();
+let scopeRoot = null;
 let enabled = false;
 let viewer = null;
 let generation = 0;
@@ -17,6 +20,8 @@ export function configurePostRelations(nextEnabled, nextViewer = null) {
     const identity = active && isFollowingViewer(nextViewer) ? nextViewer : null;
     if (enabled !== active || viewer !== identity) {
         posts.clear();
+        replyScope.clear();
+        scopeRoot = null;
         enabled = active;
         viewer = identity;
         generation++;
@@ -65,6 +70,7 @@ function remember(record, includeDomEvidence, changedIds = null) {
         }
     }
     if (includeDomEvidence) Object.assign(next, domEvidence(record));
+    if (previous?.replyToId !== next.replyToId) replyScope.clear();
     const changed = !sameRecord(previous, next);
     posts.delete(next.id);
     posts.set(next.id, next);
@@ -72,6 +78,7 @@ function remember(record, includeDomEvidence, changedIds = null) {
     if (posts.size > POST_RELATION_LIMITS.MAX_ENTRIES) {
         const oldest = posts.keys().next().value;
         posts.delete(oldest);
+        replyScope.clear();
         changedIds?.add(oldest);
     }
     return changed;
@@ -107,6 +114,8 @@ export function rememberPostRelation(record) {
 
 export function clearPostRelations() {
     posts.clear();
+    replyScope.clear();
+    scopeRoot = null;
     enabled = false;
     viewer = null;
     generation++;
@@ -114,4 +123,28 @@ export function clearPostRelations() {
 
 export function postRelationsCount() {
     return posts.size;
+}
+
+export function needsPostRelations(settings) {
+    return settings.hideRelatedPosts === true || settings.repliesOnly === true;
+}
+
+/** Only explicit reply links prove descent. A quoted ID or a shared conversation is insufficient. */
+export function isThreadReply(id, root) {
+    if (!enabled || !root || id === root || !posts.has(id)) return false;
+    if (scopeRoot !== root) {
+        scopeRoot = root;
+        replyScope.clear();
+    }
+    if (replyScope.has(id)) return replyScope.get(id);
+
+    const seen = new Set();
+    let next = id;
+    while (next && next !== root && !seen.has(next) && seen.size < 64) {
+        seen.add(next);
+        next = posts.get(next)?.replyToId;
+    }
+    const matches = next === root;
+    replyScope.set(id, matches);
+    return matches;
 }

@@ -38,22 +38,25 @@ export class LRUCache {
         return value;
     }
 
+    /** Inspect an entry without changing its eviction order. */
+    peek(key) {
+        return this.cache.get(key);
+    }
+
     /**
      * Set a value in the cache, evicting oldest entry if at capacity
      * @param {K} key - The key to store
      * @param {V} value - The value to store
+     * @returns {K|undefined} Evicted key, if any
      */
     set(key, value) {
-        // Delete if exists to update position
-        if (this.cache.has(key)) {
-            this.cache.delete(key);
-        }
-        // Evict oldest if at capacity
-        if (this.cache.size >= this.maxSize) {
-            const firstKey = this.cache.keys().next().value;
-            this.cache.delete(firstKey);
+        let evicted;
+        if (!this.cache.delete(key) && this.cache.size >= this.maxSize) {
+            evicted = this.cache.keys().next().value;
+            this.cache.delete(evicted);
         }
         this.cache.set(key, value);
+        return evicted;
     }
 
     /**
@@ -115,3 +118,12 @@ export class LRUCache {
 }
 
 export default LRUCache;
+
+/** The DOM preserves display casing, but one X handle owns one cache slot. */
+export class HandleCache extends LRUCache {
+    get(name) { return super.get(name?.toLowerCase()); }
+    peek(name) { return super.peek(name?.toLowerCase()); }
+    has(name) { return super.has(name?.toLowerCase()); }
+    set(name, value) { return super.set(name.toLowerCase(), value); }
+    delete(name) { return super.delete(name?.toLowerCase()); }
+}

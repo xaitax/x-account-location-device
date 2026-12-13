@@ -20,7 +20,7 @@
             <ol class="guide-progress" aria-label="Setup progress">
                 <li data-for="badge"><span class="visually-hidden">The badge</span></li>
                 <li data-for="card"><span class="visually-hidden">The account card</span></li>
-                <li data-for="block"><span class="visually-hidden">Block countries</span></li>
+                <li data-for="block"><span class="visually-hidden">Choose countries</span></li>
                 <li data-for="mode"><span class="visually-hidden">Hide or highlight</span></li>
                 <li data-for="done"><span class="visually-hidden">You're set</span></li>
             </ol>
@@ -30,12 +30,12 @@
         <main class="guide-main">
             <section class="guide-step guide-step-split" id="step-badge" data-step="badge" aria-labelledby="h-badge" hidden>
                 <div class="guide-copy">
-                    <p class="guide-kicker">Welcome to X-Posed</p>
+                    <p class="guide-kicker">Welcome to X-Posed <span id="guide-version"></span></p>
                     <h1 id="h-badge" tabindex="-1">Every name gets a small badge</h1>
                     <p class="guide-lead">It shows what X knows about where an account is based.</p>
                     <ul class="guide-legend" id="badge-legend">
-                        <li data-legend="flag"><span class="guide-legend-icon"></span><span>The country X reports for the account</span></li>
-                        <li data-legend="device"><span class="guide-legend-icon"></span><span>How it connects: App Store, Android or web</span></li>
+                        <li data-legend="flag"><span class="guide-legend-icon"></span><span>The country or region X reports for the account</span></li>
+                        <li data-legend="device"><span class="guide-legend-icon"></span><span>How the account connects to X (App Store, Android or web)</span></li>
                         <li data-legend="warning"><span class="guide-legend-icon"></span><span>An amber shield appears when X says the location may be inaccurate</span></li>
                     </ul>
                 </div>
@@ -61,8 +61,8 @@
             <section class="guide-step guide-step-wide" id="step-block" data-step="block" aria-labelledby="h-block" hidden>
                 <div class="guide-copy">
                     <p class="guide-kicker">Clean up your feed</p>
-                    <h1 id="h-block" tabindex="-1">Which countries do you want to block?</h1>
-                    <p class="guide-lead">Tap to block. It saves right away.</p>
+                    <h1 id="h-block" tabindex="-1">Which countries do you want to filter?</h1>
+                    <p class="guide-lead">Select countries or regions. Your choices save right away.</p>
                     <p class="guide-profile" data-profile-note hidden></p>
                 </div>
                 <div class="guide-picker" id="picker"></div>
@@ -70,9 +70,9 @@
 
             <section class="guide-step guide-step-wide" id="step-mode" data-step="mode" aria-labelledby="h-mode" hidden>
                 <div class="guide-copy">
-                    <p class="guide-kicker">Your choice</p>
-                    <h1 id="h-mode" tabindex="-1">Hide those posts, or just mark them?</h1>
-                    <p class="guide-lead">Applies to the countries you blocked. Switch anytime in the popup.</p>
+                    <p class="guide-kicker">Default action</p>
+                    <h1 id="h-mode" tabindex="-1">Hide or highlight matching posts?</h1>
+                    <p class="guide-lead">Switch the default anytime in the popup. To choose a different action for one country, go to Blocking → Saved filters.</p>
                     <p class="guide-profile" data-profile-note hidden></p>
                 </div>
                 <fieldset class="guide-modes" id="guide-modes">
@@ -85,7 +85,7 @@
                             <span class="guide-row guide-row-gone"><i></i><b></b></span>
                             <span class="guide-row"><i></i><b></b></span>
                         </span>
-                        <span class="guide-mode-text">Their posts disappear from your feed.</span>
+                        <span class="guide-mode-text">Matching posts disappear from view.</span>
                     </label>
                     <label class="guide-mode">
                         <input type="radio" name="guide-mode" value="highlight">
@@ -95,7 +95,7 @@
                             <span class="guide-row guide-row-marked"><i></i><b></b></span>
                             <span class="guide-row"><i></i><b></b></span>
                         </span>
-                        <span class="guide-mode-text">Posts stay, marked with a gold rail.</span>
+                        <span class="guide-mode-text">Posts stay visible with a gold edge.</span>
                     </label>
                 </fieldset>
             </section>
@@ -109,7 +109,7 @@
                     <li data-icon="users"><b>Filter profiles</b><span>One setup for work, one for fun. Each X account remembers its pick.</span></li>
                     <li data-icon="messageCircle"><b>Chat</b><span>Flags in one-to-one chats and message requests.</span></li>
                     <li data-icon="share"><b>Share cards</b><span>Turn a post and its context into a clean image.</span></li>
-                    <li data-icon="shield"><b>More filters</b><span>Words in names and bios, languages, account types, links.</span></li>
+                    <li data-icon="shield"><b>Replies only</b><span>In Blocking → Behavior, limit filters to replies under posts you open.</span></li>
                 </ul>
                 <p class="guide-replay">You can replay this guide anytime from the popup.</p>
             </section>

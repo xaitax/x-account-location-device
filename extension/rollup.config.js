@@ -141,11 +141,11 @@ export default [
     {
         input: 'src/options/options.js',
         output: {
-            file: `${outputDir}/options/options.js`,
-            format: 'iife',
-            name: 'XPosedOptions',
-            sourcemap: !production,
-            inlineDynamicImports: true
+            dir: `${outputDir}/options`,
+            format: 'es',
+            entryFileNames: 'options.js',
+            chunkFileNames: '[name]-chunk.js',
+            sourcemap: !production
         },
         plugins: [...plugins]
     },

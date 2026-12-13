@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     CHAT_LIMITS, isChatUsersUrl, projectChatIdentities, chatPeerId, profileHandleFromUrl
 } from '../src/shared/chat-data.js';
-import { inboxHandle, inboxNameElement } from '../src/content/chat-badges.js';
+import { inboxHandle, inboxNameElement, inboxNameForLink } from '../src/content/chat-badges.js';
 
 let passed = 0;
 function check(name, run) {
@@ -174,6 +174,16 @@ check('Inbox rows name their display-name element through the row description', 
     assert.equal(inboxNameElement(row, 'Alice, Smith'), null, 'A description without a handle names nothing');
     assert.equal(inboxNameElement(null, 'Alice, @alice'), null);
     assert.equal(inboxNameElement(row, null), null);
+
+    const root = { contains: el => el === row, getAttribute: () => 'Alice, Smith, @alice, Hello, 2d' };
+    const link = (inside, outside) => ({
+        querySelector: selector => selector === '[data-inbox-row]' ? inside : null,
+        closest: selector => selector === '[data-inbox-row]' ? outside : null
+    });
+    assert.equal(inboxNameForLink(root, link(row, null)), name, 'Link wraps the row');
+    assert.equal(inboxNameForLink(root, link(null, row)), name, 'Empty link overlays the row');
+    assert.equal(inboxNameForLink(root, link(null, node('', nameLine))), null, 'Never search outside this row');
+    assert.equal(inboxNameForLink(root, link(null, null)), null);
 });
 
 console.log(`${passed} chat identity checks passed. No network requests made.`);

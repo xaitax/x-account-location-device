@@ -1,12 +1,29 @@
 /** Related-post filtering owns presentation only, never X's article children. */
-import { ownPostId, quotedPostId, QUOTE_CARD_SELECTOR, quoteCardOf } from './post-identity.js';
-import { getPostRelation } from './post-relations-cache.js';
+import { ownPostId, statusIdOf, quotedPostId, QUOTE_CARD_SELECTOR, quoteCardOf } from './post-identity.js';
+import { getPostRelation, isThreadReply } from './post-relations-cache.js';
 import { createFilterPlaceholder, updateFilterPlaceholder } from './filter-placeholder.js';
 import { SELECTORS, qualifySelector } from '../shared/constants.js';
 
 const MAX_DEPTH = 32;
 const MAX_NODES = 128;
 const ARTICLE_SELECTOR = SELECTORS.TWEET;
+
+function openPostId() {
+    const path = globalThis.location?.pathname;
+    return path?.includes('/status/') ? statusIdOf(path) : null;
+}
+
+// Keep observing reply links on other pages without rescanning their timelines.
+export function isFilteringPage(settings) {
+    return settings.repliesOnly !== true || !!openPostId();
+}
+
+/** Scope the outer article once, including its own quote controls and language. */
+export function isInPostScope(article, settings) {
+    if (settings.repliesOnly !== true) return true;
+    const root = openPostId();
+    return !!root && !!article && isThreadReply(ownPostId(article), root);
+}
 
 function matchingVerdict(verdict) {
     return !!verdict && Array.isArray(verdict.reasons) && verdict.reasons.length > 0;
@@ -38,6 +55,9 @@ function findRelatedSource(article, filters, getAuthorVerdict, getQuoteVerdicts,
             const parentId = current.record[`${kind}Id`];
             if (!parentId || visited.has(parentId) || visited.size >= MAX_NODES) continue;
             visited.add(parentId);
+            // The opened post and its ancestors must never suppress their entire thread.
+            if (filters.settings.repliesOnly === true && kind === 'replyTo' &&
+                !isThreadReply(parentId, openPostId())) continue;
             const known = getPostRelation(parentId);
             const author = known?.author || current.record[`${kind}Author`];
             // A confirmed relationship with an explicit author still permits

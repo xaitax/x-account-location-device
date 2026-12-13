@@ -110,6 +110,36 @@ await check('Concurrent same-viewer full lookups share one request and return bo
     assert.ok(h.results.every(result => result.success));
 });
 
+await check('A page miss applies across projections, with an expiry and a viewer boundary', async () => {
+    for (const [body, code, ttl] of [
+        [{ data: { user_result_by_screen_name: { result: { __typename: 'UserUnavailable' } } } }, 'NOT_FOUND', 300000],
+        [{ errors: [{ message: 'Incomplete response' }] }, 'PARSE_ERROR', 120000]
+    ]) {
+        const h = harness();
+        await h.capture();
+        const start = Date.now();
+        h.lookup('first', { fullMetadata: true });
+        await tick();
+        await h.reply(h.requests[0], body);
+        const first = h.results[0];
+        assert.equal(first.code, code);
+        assert.ok(first.retryAfter >= start + ttl && first.retryAfter <= Date.now() + ttl);
+        h.lookup('second', { screenName: 'SAMPLE' });
+        await tick();
+        assert.equal(h.requests.length, 1, 'No new X request from another row');
+        assert.equal(h.results[1].retryAfter, first.retryAfter);
+        assert.equal(h.results[1].code, code);
+        h.document.cookie = 'twid=u%3D333';
+        h.event('x-posed-reset-headers', {});
+        await h.capture();
+        h.lookup('fresh', { viewer: 'id:333' });
+        await new Promise(resolve => setTimeout(resolve, 200));
+        assert.equal(h.requests.length, 1);
+        await h.reply(h.requests[0]);
+        assert.equal(h.results[2].success, true);
+    }
+});
+
 await check('Wrong-viewer requests are cancelled before making a request', async () => {
     const h = harness(); await h.capture();
     h.lookup('wrong', { viewer: 'id:333', fullMetadata: true }); await tick();

@@ -63,7 +63,8 @@ function workerHarness(memory = {}) {
     };
     const context = vm.createContext({ browser, URL, URLSearchParams, TextEncoder, crypto: webcrypto, Response, Headers,
         AbortController, console: { log() {}, warn() {}, error() {}, debug() {} }, setInterval: () => 1, clearInterval() {},
-        setTimeout, clearTimeout,
+        // A pending cache-save timer should not keep this test process alive.
+        setTimeout: (...args) => setTimeout(...args).unref(), clearTimeout,
         fetch: async url => {
             if (/\/\/(?:api\.)?x\.com\//.test(String(url))) xRequests.push(String(url));
             return new Response('{}', { status: 404 });
@@ -101,6 +102,24 @@ await check('Every tab of the limited account pauses without contacting X; other
     assert.equal(paused.retryAfter, reset);
     assert.equal((await h.lookup(B)).code, 'PAGE_CONTEXT_REQUIRED');
     assert.equal((await h.status(B)).isRateLimited, false);
+    assert.equal(h.xRequests.length, 0);
+});
+
+await check('A page miss suppresses timeline and hover lookups only for that viewer, until fresh data arrives', async () => {
+    const h = workerHarness();
+    const retryAfter = Date.now() + MINUTE;
+    const payload = { screenName: 'Sample', code: 'NOT_FOUND', retryAfter };
+    assert.equal((await h.fromTab(A, MESSAGE_TYPES.REPORT_LOOKUP_MISS, payload)).success, true);
+    assert.equal((await h.lookup(A)).retryAfter, retryAfter);
+    const hover = await h.fromTab(A, MESSAGE_TYPES.FETCH_HOVERCARD_INFO, { screenName: 'SAMPLE' });
+    assert.equal(hover.code, 'NOT_FOUND');
+    assert.equal((await h.lookup(B)).code, 'PAGE_CONTEXT_REQUIRED');
+    for (const patch of [{ screenName: 'bad handle' }, { code: 'TIMEOUT' }, { retryAfter: 1 }]) {
+        assert.equal((await h.fromTab(A, MESSAGE_TYPES.REPORT_LOOKUP_MISS, { ...payload, ...patch })).success, false);
+    }
+    await h.fromTab(B, MESSAGE_TYPES.SET_CACHE, { screenName: 'sample',
+        data: { location: 'Japan', device: 'Web', timestamp: Date.now(), fromCloud: false } });
+    assert.equal((await h.lookup(A)).data.location, 'Japan');
     assert.equal(h.xRequests.length, 0);
 });
 
@@ -197,7 +216,7 @@ function contentHarness({ viewerAfter = 'id:111' } = {}) {
         add() { return () => {}; }
     };
     const sandbox = {
-        session, MESSAGE_TYPES, profileClient: { state: { generation: 1 } },
+        session, MESSAGE_TYPES, profileClient: { state: { generation: 1, accountId: A } },
         readFollowingViewer: () => viewer,
         cancelledResponse: () => ({ success: false, code: 'CANCELLED' }),
         sendMessage: async message => { sent.push(message); return { success: true }; },
@@ -227,7 +246,19 @@ await check('A page lookup that X rate-limits is reported with its reset time', 
     assert.deepEqual(plain(h.sent), [{ type: MESSAGE_TYPES.REPORT_RATE_LIMIT, payload: { retryAfter } }]);
 });
 
-await check('Successful, failed and cross-account page lookups report nothing', async () => {
+await check('Page miss reports preserve the deadline and never cross viewer changes', async () => {
+    const retryAfter = Date.now() + MINUTE;
+    const result = { success: false, code: 'PARSE_ERROR', retryAfter };
+    const h = contentHarness();
+    await h.run(result);
+    assert.deepEqual(plain(h.sent), [{ type: MESSAGE_TYPES.REPORT_LOOKUP_MISS,
+        payload: { screenName: 'sample', code: result.code, retryAfter } }]);
+    const switched = contentHarness({ viewerAfter: 'id:222' });
+    await switched.run(result);
+    assert.deepEqual(switched.sent, []);
+});
+
+await check('Successful, failed and cross-account page lookups report nothing without a valid deadline', async () => {
     for (const result of [{ success: true, data: { location: 'Japan' } }, { success: false, code: 'NOT_FOUND' },
         { success: false, code: 'RATE_LIMITED', retryAfter: null }]) {
         const h = contentHarness();

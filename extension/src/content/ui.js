@@ -8,10 +8,11 @@
 
 import { SELECTORS, CSS_CLASSES, TIMING } from '../shared/constants.js';
 import { findInsertionPoint, getDeviceCountry, formatCountryName, debounce, throttle } from '../shared/utils.js';
-import { deviceIcon, glyph, flagImage } from './icons.js';
+import { deviceIcon, glyph, locationIcon } from './icons.js';
 import { showModal } from './modal.js';
 import { captureEvidence } from './evidence-capture.js';
-import { hovercard, hasNewerObservation } from './hovercard.js';
+import { hovercard } from './hovercard.js';
+import { hasNewerObservation } from '../shared/account-metadata.js';
 import { createSnapshotTracker } from '../shared/state-sync.js';
 import { showToast, cleanupNotifications } from './notifications.js';
 import { FILTER_SOURCES } from '../shared/filter-registry.js';
@@ -315,16 +316,9 @@ export function createBadge(element, screenName, info, isUserCell, settings, deb
         const flagCountry = effectiveCountry || deviceCountry || info.location;
         if (flagCountry) {
             const flagLabel = deviceCountry ? formatCountryName(deviceCountry) : (info.location || formatCountryName(flagCountry));
-            const flagImg = flagImage(flagCountry);
-            const flagSpan = document.createElement('span');
-            flagSpan.className = 'x-flag';
+            const flagSpan = locationIcon(flagCountry, settings.shortRegionLabels);
             flagSpan.title = sanitizeText(flagLabel);
-
-            if (flagImg) {
-                flagSpan.appendChild(flagImg);
-            } else {
-                flagSpan.textContent = '🌍'; // Unknown country fallback (matches prior behavior)
-            }
+            detailsButton.setAttribute('aria-label', `Account details for @${sanitizeText(screenName)}, ${flagSpan.title}`);
             detailsButton.appendChild(flagSpan);
             hasContent = true;
 

@@ -3,11 +3,13 @@
  * verdicts and settings persistence. No browser, X requests or account changes.
  * Run with node scripts/check-list-highlighting.mjs.
  */
+import { isInPostScope } from '../src/content/related-posts.js';
+import * as filterEngine from '../src/content/filter-engine.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseAst } from 'rollup/parseAst';
-import { DEFAULT_SETTINGS, STORAGE_KEYS } from '../src/shared/constants.js';
+import { DEFAULT_SETTINGS, STORAGE_KEYS, observedAccountId } from '../src/shared/constants.js';
 import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold } from '../src/shared/account-counts.js';
 import { BADGE_SIZES, normalizeBadgeSize } from '../src/shared/badge-appearance.js';
 import { normalizeRegionCountrySelections } from '../src/shared/region-membership.js';
@@ -26,8 +28,8 @@ function productionDeclarations(path, names) {
 
 const observerSource = productionDeclarations('../src/content/observer.js', [
     'shouldHighlightMatches', 'isAuthorExempt', 'resolveAuthorBlockState',
-    'resolveBlockReasons', 'applyBlockState', 'applyLanguageBlock'
-]);
+    'applyLanguageBlock'
+]) + '\n' + productionDeclarations('../src/content/post-presentation.js', ['applyBlockState']);
 const storageSource = productionDeclarations('../src/shared/storage.js', ['SettingsStorage', 'nextStateRevision']);
 
 function node({ quote = false, focal = false, language = '', author = 'filtered' } = {}) {
@@ -50,16 +52,10 @@ function environment() {
         isFollowing: author => following.has(author),
         getLoggedInUsername: () => 'reader',
         isInsideQuoteTweet: element => element.quote,
-        canonicalCountry: value => typeof value === 'string' ? value.toLowerCase() : '',
+        observedAccountId,
         getProfile: author => profile.get(author) || null,
-        matchingBlockedRegions: (country, regions) => country === 'belgium' && regions.has('europe') ? ['europe'] : [],
         extractDisplayName: element => element.name || 'Filtered Author',
-        hasBlockedTag: (name, tags) => [...tags].some(tag => name.toLowerCase().includes(tag)),
-        hasBlockedBio: () => false,
-        hasBlockedLink: () => false,
-        hasBlockedAccountLabel: () => false,
-        hasBlockedAffiliation: () => false,
-        resolveAccountCountReasons: () => [],
+        ...filterEngine, isInPostScope,
         displayNameCounts: new WeakMap(),
         countDisplayNameDigits: text => (text.match(/\d/g) || []).length,
         CSS_CLASSES: { TWEET_BLOCKED: 'x-tweet-blocked' },
@@ -138,13 +134,53 @@ await check('General Highlight is unaffected by List opt-in and route', () => {
     }
 });
 
+await check('Country overrides beat region coverage, respect independent filters, Lists and exemptions', () => {
+    const e = environment();
+    const author = node(), tweet = node();
+    author.dataset.xCountry = 'Belgium';
+    const f = filters({ highlightInLists: true, countryActions: { belgium: 'highlight' },
+        regionCountrySelections: { europe: ['belgium'] } }, {
+        blockedCountries: new Set(['belgium']), blockedRegions: new Set(['europe'])
+    });
+    const checkAction = (expected, info) => {
+        applyAuthor(e, author, tweet, f, info);
+        assert.equal(author.dataset.xBlock, expected);
+    };
+    checkAction('highlight');
+    f.blockedTags.add('filtered');
+    checkAction('hide');
+    f.blockedTags.clear();
+    f.settings.showVpnUsers = false;
+    checkAction('hide', { locationAccurate: false });
+    f.allowedUsers.add('filtered');
+    checkAction('');
+    f.allowedUsers.clear();
+    f.blockedCountries.clear();
+    checkAction('hide');
+    f.blockedCountries.add('belgium');
+    f.settings.countryActions.belgium = 'hide';
+    f.settings.highlightBlockedTweets = true;
+    checkAction('hide');
+    const quoted = node({ quote: true });
+    quoted.dataset.xCountry = 'Belgium';
+    applyAuthor(e, quoted, tweet, f);
+    assert.equal(quoted.dataset.xQuoteBlock, 'hide');
+    e.location.pathname = '/i/lists/123';
+    checkAction('highlight');
+    f.settings.repliesOnly = true;
+    checkAction('');
+    tweet.dataset.xLangBlock = 'hide';
+    e.context.applyLanguageBlock(tweet, new Set(['es']), f.settings, f.allowedUsers);
+    assert.equal(tweet.dataset.xLangBlock, undefined);
+});
+
 await check('Country, region and display-name author verdicts use effective mode without changing saved preferences', () => {
     for (const reason of ['country', 'region', 'tag']) {
         const e = environment();
         const author = node();
         author.dataset.xCountry = 'Belgium';
         const tweet = node();
-        const f = filters({ highlightInLists: true }, {
+        const f = filters({ highlightInLists: true, regionCountrySelections: { europe: ['belgium'] } }, {
             blockedCountries: new Set(reason === 'country' ? ['belgium'] : []),
             blockedRegions: new Set(reason === 'region' ? ['europe'] : []),
             blockedTags: new Set(reason === 'tag' ? ['filtered author'] : [])

@@ -1,7 +1,26 @@
+const hasText = value => typeof value === 'string' && value.trim().length > 0;
+const signal = value => typeof value === 'string' ? value.trim() || null : value ?? null;
+
+/** An empty response or a negative affiliation flag alone cannot identify an account. */
+export function hasAccountData(value) {
+    if (!value || typeof value !== 'object') return false;
+    const { location = null, device = null, meta } = value;
+    if (location !== null && typeof location !== 'string') return false;
+    if (device !== null && typeof device !== 'string') return false;
+    return hasText(location) || hasText(device) || hasText(meta?.restId) || hasText(meta?.name) ||
+        hasText(meta?.avatarUrl) || hasText(meta?.createdAt) || hasText(meta?.affiliate?.name) ||
+        hasText(meta?.affiliateUsername) || (Number.isInteger(meta?.usernameChanges) && meta.usernameChanges >= 0);
+}
+
+function invalidResponse() {
+    return Object.assign(new Error('No usable account data returned'), { code: 'PARSE_ERROR' });
+}
+
 /** Pure AboutAccountQuery projection shared by the background and bundled page script. */
 export class AccountResponseMismatchError extends Error {
     constructor(returnedScreenName, requestedScreenName) {
         super(`Returned @${returnedScreenName} does not match requested @${requestedScreenName}`);
+        this.code = 'NOT_FOUND';
     }
 }
 
@@ -13,9 +32,17 @@ export function parseAccountResponse(data, requestedScreenName = null, { fullMet
     const user = data?.data?.user_result_by_screen_name?.result;
     const profile = user?.about_profile;
 
+    const location = signal(profile?.account_based_in);
+    const device = signal(profile?.source);
+    if (user?.__typename === 'UserUnavailable') {
+        throw Object.assign(new Error('Account unavailable'), { code: 'NOT_FOUND' });
+    }
+    if (!user || (data.errors?.length && !location && !device)) throw invalidResponse();
+
     // Never attach one account's observation to another. Missing handles retain
     // the existing permissive behavior for otherwise usable X responses.
     const returnedScreenName = user?.core?.screen_name || null;
+    if (returnedScreenName && typeof returnedScreenName !== 'string') throw invalidResponse();
     if (requestedScreenName && returnedScreenName &&
         returnedScreenName.toLowerCase() !== requestedScreenName.toLowerCase()) {
         throw new AccountResponseMismatchError(returnedScreenName, requestedScreenName);
@@ -77,10 +104,7 @@ export function parseAccountResponse(data, requestedScreenName = null, { fullMet
         });
     }
 
-    return {
-        location: profile?.account_based_in || null,
-        device: profile?.source || null,
-        locationAccurate: profile?.location_accurate !== false,
-        meta
-    };
+    const result = { location, device, locationAccurate: profile?.location_accurate !== false, meta };
+    if (!hasAccountData(result)) throw invalidResponse();
+    return result;
 }

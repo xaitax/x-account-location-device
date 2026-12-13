@@ -54,6 +54,13 @@ function firstTextLeaf(container) {
     return null;
 }
 
+/** X uses both a wrapping link and an empty overlay inside the inbox row. */
+export function inboxNameForLink(root, link) {
+    const box = link.querySelector('[data-inbox-row]') || link.closest('[data-inbox-row]');
+    if (!box || !root.contains(box)) return null;
+    return inboxNameElement(box, root.getAttribute('aria-description'));
+}
+
 /** All identity evidence belongs to this native row, never a neighboring chat. */
 function describe(root, viewer, identities) {
     const header = root.getAttribute('data-testid') === 'dm-conversation-header';
@@ -63,7 +70,7 @@ function describe(root, viewer, identities) {
     // X Chat no longer uses a font class on names; rows describe their name instead.
     const headerLine = header ? link.querySelector('[data-testid="dm-conversation-username"]') : null;
     const name = header ? headerLine?.querySelector('.font-chirp') || firstTextLeaf(headerLine) :
-        inboxNameElement(link.querySelector('[data-inbox-row]'), root.getAttribute('aria-description'));
+        inboxNameForLink(root, link);
     // The name and its verified badge share a line; the badge's space is reserved there.
     const nameLine = header ? headerLine : name?.parentElement;
     const displayName = name?.textContent?.trim();
@@ -352,7 +359,7 @@ export function createChatBadges({ getSettings, getViewer = readFollowingViewer,
         if (disposed) return;
         const nextEnabled = allowed();
         const settings = getSettings();
-        const nextAppearance = JSON.stringify(['showFlags', 'flagFromDevice', 'showDevices', 'showVpnIndicator',
+        const nextAppearance = JSON.stringify(['showFlags', 'shortRegionLabels', 'flagFromDevice', 'showDevices', 'showVpnIndicator',
             'showInfoIcon', 'hovercardTrigger', 'badgeSize', 'showBadgeBackground'].map(key => settings?.[key]));
         if (nextEnabled !== enabled) {
             generation++;
