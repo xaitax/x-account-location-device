@@ -18,11 +18,11 @@ assert.ok(!/display:\s*none/.test(row[0].body), 'a hidden new-design row is neve
 assert.match(row[0].body, /block-size:\s*1px\s*!important/, 'the hidden row keeps a 1px box that X can measure');
 assert.match(row[0].body, /visibility:\s*hidden\s*!important/, 'the 1px row shows nothing and takes no focus');
 
-for (const rule of marked) {
-    if (!/display:\s*none/.test(rule.body)) continue;
+// No rule may remove the new-design row itself, whatever form its selector takes.
+for (const rule of marked.filter(rule => /display:\s*none/.test(rule.body))) {
     for (const part of rule.selector.split(',')) {
-        assert.ok(!/\[data-xp-cell\][^ >]*$/.test(part.trim()) || !part.includes('data-xp-cell'),
-            `display: none must not target the new-design row itself: ${part.trim()}`);
+        const subject = part.trim().split(/[\s>+~]+/).pop();
+        assert.ok(!subject.includes('data-xp-cell'), `display: none must not target the new-design row: ${part.trim()}`);
     }
 }
 assert.ok(marked.some(rule => rule.selector === '[data-testid="cellInnerDiv"][data-x-cell-hidden="true"]' &&

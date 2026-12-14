@@ -874,8 +874,8 @@
 
 /* Hide X's empty native frame with a fully filtered row (issue #86). The
    controller preserves visible siblings, nested quotes and Show post controls.
-   Each selector names the classic app's test id and the rebuilt app's X-Posed
-   mark (data-xp-*, see shared/x-layout.js). */
+   This rule covers the classic app's rows; the rebuilt app's rows carry the
+   X-Posed mark (data-xp-*, see shared/x-layout.js) and follow below. */
 [data-testid="cellInnerDiv"][data-x-cell-hidden="true"] {
     display: none !important;
 }
