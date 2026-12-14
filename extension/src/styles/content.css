@@ -876,7 +876,25 @@
    controller preserves visible siblings, nested quotes and Show post controls.
    Each selector names the classic app's test id and the rebuilt app's X-Posed
    mark (data-xp-*, see shared/x-layout.js). */
-:is([data-testid="cellInnerDiv"], [data-xp-cell])[data-x-cell-hidden="true"] {
+[data-testid="cellInnerDiv"][data-x-cell-hidden="true"] {
+    display: none !important;
+}
+/* X's new design positions every row from a stored height and re-measures a row only
+   while it still has a height above zero. A display: none row measures 0, so X keeps
+   the old height and the rows below stay where they were, leaving the hidden post's
+   space blank (issue #100). The row therefore keeps a 1px box that X can measure. */
+[data-xp-cell][data-x-cell-hidden="true"] {
+    block-size: 1px !important;
+    min-block-size: 0 !important;
+    max-block-size: 1px !important;
+    margin-block: 0 !important;
+    padding-block: 0 !important;
+    border-block-width: 0 !important;
+    overflow: hidden !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+[data-xp-cell][data-x-cell-hidden="true"] > * {
     display: none !important;
 }
 /* X's new design gives each post its own padded, bordered frame, and one row can hold
