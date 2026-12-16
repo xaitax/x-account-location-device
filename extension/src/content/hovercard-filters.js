@@ -7,6 +7,7 @@ import { getProfile } from './profile-cache.js';
 import { isFollowing } from './following-cache.js';
 import { dialogIcon } from './dialog-icons.js';
 import { matchingBlockedRegions } from '../shared/region-membership.js';
+import { BLOCKING_MODES, defaultBlockingMode } from '../shared/blocking-modes.js';
 
 const COUNTRIES = new Set(COUNTRY_LIST);
 let quickFilterSequence = 0;
@@ -119,13 +120,13 @@ export function createQuickFilterControl({
             feedbackKey = null;
         }
         const pending = pendingFor(currentTargets);
-        const verb = state.settings?.highlightBlockedTweets === true ? 'Highlight' : 'Hide';
+        const verb = BLOCKING_MODES[defaultBlockingMode(state.settings)];
         const verifiedOnly = state.settings?.locationFiltersVerifiedOnly === true;
         const savedRegions = Array.isArray(state.blockedRegions) ? state.blockedRegions
             : state.blockedRegions instanceof Set ? [...state.blockedRegions] : [];
         const blockedRegions = new Set(savedRegions.map(canonicalCountry));
         const mode = countryMode(state, currentTargets.location);
-        const locationVerb = mode === 'highlight' ? 'Highlight' : mode === 'hide' ? 'Hide' : verb;
+        const locationVerb = Object.hasOwn(BLOCKING_MODES, mode) ? BLOCKING_MODES[mode] : verb;
         const title = locationVerb === verb ? verb : 'Filters';
         if (heading.textContent !== title) heading.textContent = title;
         for (const [kind, control] of controls) {

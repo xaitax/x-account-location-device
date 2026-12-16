@@ -411,16 +411,17 @@ const main = (...children) => {
     const content = readFileSync(new URL('../src/styles/content.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     const highlight = content.slice(content.indexOf('/* Resilient block/highlight'), content.indexOf('/* Quote media reaches'));
     const inRow = `:not([${XP_ROLE.CELL}] *)`;
-    const frameRule = `:is([${XP_ROLE.CELL}], [${XP_ROLE.CELL}] div):has(> article[${XP_ROLE.POST}]:is(.x-tweet-highlighted, ` +
-        `[data-x-lang-block="highlight"]), > article[${XP_ROLE.POST}] [data-x-block="highlight"])`;
+    const outsideCollapse = ':not([data-x-post-collapse])';
+    const frameRule = `:is([${XP_ROLE.CELL}], [${XP_ROLE.CELL}] div):has(> article[${XP_ROLE.POST}]${outsideCollapse}:is(.x-tweet-highlighted, ` +
+        `[data-x-lang-block="highlight"]), > article[${XP_ROLE.POST}]${outsideCollapse} [data-x-block="highlight"])`;
     for (const property of ['background-color: var(--xp-filter-surface)', 'box-shadow: inset var(--xp-filter-rail-width)']) {
         const rules = highlight.split('}').filter(rule => rule.includes(property));
         assert.equal(rules.length, 1, `one highlight rule sets ${property}`);
         assert.ok(rules[0].includes(frameRule), `a highlighted post's own frame carries ${property}`);
         assert.ok(!rules[0].includes(`[${XP_ROLE.CELL}]:has(article`), 'a row never lights up every post it holds');
-        assert.ok(rules[0].includes(`.x-tweet-highlighted${inRow}`) &&
-            rules[0].includes(`article[${XP_ROLE.POST}]${inRow}):has([data-x-block="highlight"])`) &&
-            rules[0].includes(`article[${XP_ROLE.POST}]${inRow})[data-x-lang-block="highlight"]`),
+        assert.ok(rules[0].includes(`.x-tweet-highlighted${inRow}${outsideCollapse}`) &&
+            rules[0].includes(`article[${XP_ROLE.POST}]${inRow})${outsideCollapse}:has([data-x-block="highlight"])`) &&
+            rules[0].includes(`article[${XP_ROLE.POST}]${inRow})${outsideCollapse}[data-x-lang-block="highlight"]`),
         `a post inside a row never paints ${property} a second time, inset`);
     }
 

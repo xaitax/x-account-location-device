@@ -552,7 +552,8 @@ await check('Options export and import round trip every named profile, every rul
             .map(key => [key, accountId === A ? !DEFAULT_SETTINGS[key] : DEFAULT_SETTINGS[key]]));
         Object.assign(settings, { minFollowing: accountId === A ? 12 : 34, minPosts: accountId === A ? 56 : 78,
             minHandleDigits: 3, minDisplayNameDigits: 2, maxAccountAgeDays: accountId === A ? 45 : 365,
-            defaultAvatar: accountId === A ? 1 : 0, countryActions: { japan: accountId === A ? 'hide' : 'highlight' }, regionCountrySelections: { 'south asia': ['india'] } });
+            defaultAvatar: accountId === A ? 1 : 0, alternateBlockingMode: accountId === A ? 'collapse' : 'dim',
+            countryActions: { japan: accountId === A ? 'dim' : 'collapse' }, regionCountrySelections: { 'south asia': ['india'] } });
         if (accountId === A) {
             const unchanged = PROFILE_SETTING_KEYS.filter(key => !Object.hasOwn(settings, key) || isDeepStrictEqual(settings[key], DEFAULT_SETTINGS[key]));
             assert.deepEqual(unchanged, [], 'Research changes every per-profile setting, so a dropped one cannot hide behind its default');

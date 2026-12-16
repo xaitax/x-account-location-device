@@ -5,6 +5,7 @@
  */
 import { isInPostScope } from '../src/content/related-posts.js';
 import * as filterEngine from '../src/content/filter-engine.js';
+import { defaultBlockingMode } from '../src/shared/blocking-modes.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -27,7 +28,7 @@ function productionDeclarations(path, names) {
 }
 
 const observerSource = productionDeclarations('../src/content/observer.js', [
-    'shouldHighlightMatches', 'isAuthorExempt', 'resolveAuthorBlockState',
+    'matchingPostMode', 'isAuthorExempt', 'resolveAuthorBlockState',
     'applyLanguageBlock'
 ]) + '\n' + productionDeclarations('../src/content/post-presentation.js', ['applyBlockState']);
 const storageSource = productionDeclarations('../src/shared/storage.js', ['SettingsStorage', 'nextStateRevision']);
@@ -55,20 +56,23 @@ function environment() {
         observedAccountId,
         getProfile: author => profile.get(author) || null,
         extractDisplayName: element => element.name || 'Filtered Author',
-        ...filterEngine, isInPostScope,
+        ...filterEngine, isInPostScope, defaultBlockingMode,
         displayNameCounts: new WeakMap(),
         countDisplayNameDigits: text => (text.match(/\d/g) || []).length,
         CSS_CLASSES: { TWEET_BLOCKED: 'x-tweet-blocked' },
         isFocalTweet: tweet => tweet?.focal === true,
         releaseQuoteCard: () => {},
         syncQuotePlaceholder: () => {},
+        syncCollapsedPost: () => {},
+        BLOCK_REASON_LABELS: { vpn: 'Location warning', country: 'Country' },
         filterStatisticsReporter: null,
         tweetCells: { sync() {} },
         getMainTweetLanguage: tweet => tweet.language,
         isMainAuthorExempt: (tweet, allowed, settings) => context.isAuthorExempt(tweet.author, allowed, settings)
     });
     vm.runInContext(`${observerSource}\nObject.assign(globalThis, {
-        shouldHighlightMatches, isAuthorExempt, resolveAuthorBlockState,
+        shouldHighlightMatches: (...args) => matchingPostMode(...args) === 'highlight',
+        isAuthorExempt, resolveAuthorBlockState,
         applyBlockState, applyLanguageBlock
     });`, context);
     return { context, following, profile, location };
@@ -132,6 +136,36 @@ await check('General Highlight is unaffected by List opt-in and route', () => {
             assert.equal(e.context.shouldHighlightMatches({ highlightBlockedTweets: true, highlightInLists }, path), true);
         }
     }
+});
+
+await check('Dim and Collapse compose with country, language, quote and exception rules', () => {
+    const e = environment();
+    const f = filters({ alternateBlockingMode: 'dim', countryActions: { japan: 'collapse' } }, {
+        blockedCountries: new Set(['japan']), blockedLanguages: new Set(['es'])
+    });
+    const author = node(), tweet = node({ language: 'es' });
+    author.dataset.xCountry = 'Japan';
+    applyAuthor(e, author, tweet, f);
+    e.context.applyLanguageBlock(tweet, f.blockedLanguages, f.settings, f.allowedUsers);
+    assert.equal(author.dataset.xBlock, 'collapse');
+    assert.equal(tweet.dataset.xLangBlock, 'dim');
+
+    f.settings.alternateBlockingMode = 'collapse';
+    f.settings.countryActions = {};
+    e.context.applyLanguageBlock(tweet, f.blockedLanguages, f.settings, f.allowedUsers);
+    assert.equal(tweet.dataset.xLangBlock, 'collapse');
+    const quote = node({ quote: true });
+    quote.dataset.xCountry = 'Japan';
+    applyAuthor(e, quote, tweet, f);
+    assert.equal(quote.dataset.xQuoteBlock, 'collapse');
+    assert.equal(quote.dataset.xBlock, undefined);
+    applyAuthor(e, author, node({ focal: true }), f);
+    assert.equal(author.dataset.xBlock, 'highlight');
+    f.allowedUsers.add('filtered');
+    applyAuthor(e, author, tweet, f);
+    e.context.applyLanguageBlock(tweet, f.blockedLanguages, f.settings, f.allowedUsers);
+    assert.equal(author.dataset.xBlock, '');
+    assert.equal(tweet.dataset.xLangBlock, undefined);
 });
 
 await check('Country overrides beat region coverage, respect independent filters, Lists and exemptions', () => {

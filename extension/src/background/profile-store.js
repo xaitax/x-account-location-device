@@ -170,6 +170,7 @@ export class ProfileStore {
             const profile = next.profiles.find(item => item.id === context.profileId);
             if (!profile || typeof profile.settings[key] !== 'boolean') throw new TypeError('Invalid profile toggle.');
             profile.settings[key] = !profile.settings[key];
+            if (key === 'highlightBlockedTweets') profile.settings.alternateBlockingMode = '';
         });
     }
 
@@ -244,6 +245,9 @@ export class ProfileStore {
             const profile = profileForUpdate(next, context.profileId);
             // Replacing countries from an older backup must not inherit today's overrides.
             if (lists.blockedCountries && !patch.countryActions) patch.countryActions = {};
+            if (Object.hasOwn(patch, 'highlightBlockedTweets') && !Object.hasOwn(patch, 'alternateBlockingMode')) {
+                patch.alternateBlockingMode = '';
+            }
             profile.settings = { ...profile.settings, ...patch };
             profile.filters = { ...profile.filters, ...lists };
         }, { lists: false });

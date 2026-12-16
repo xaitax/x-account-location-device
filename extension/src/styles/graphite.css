@@ -80,8 +80,8 @@
 .xp-graphite .xp-g-subtitle { margin: 5px 0 0; font-size: 12px; color: var(--xp-g-muted); }
 .xp-graphite .xp-blocking-mode { justify-self: end; border: 0; padding: 0; margin: 0; min-width: 0; }
 .xp-graphite .xp-blocking-mode legend { color: var(--xp-g-muted); padding: 0 0 5px; font-size: 11px; font-weight: 500; }
-.xp-graphite .xp-blocking-mode-choices { display: inline-flex; max-width: 100%; border: 1px solid var(--xp-g-border); border-radius: 6px; padding: 3px; gap: 2px; background: var(--xp-g-inset); }
-.xp-graphite .xp-blocking-mode-choices label { position: relative; cursor: pointer; flex: 1 1 0; min-width: 0; }
+.xp-graphite .xp-blocking-mode-choices { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--xp-g-border); border-radius: 6px; padding: 3px; gap: 2px; background: var(--xp-g-inset); }
+.xp-graphite .xp-blocking-mode-choices label { position: relative; cursor: pointer; flex: 1 1 66px; min-width: 0; }
 .xp-graphite .xp-blocking-mode-choices input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .xp-graphite .xp-blocking-mode-choices span { display: flex; align-items: center; justify-content: center; min-width: 66px; min-height: 30px; padding: 5px 10px; border-radius: 3px; font-size: 12px; font-weight: 600; color: var(--xp-g-text); }
 .xp-graphite .xp-blocking-mode-choices input:checked + span { background: var(--xp-g-accent); color: var(--xp-g-accent-ink); }

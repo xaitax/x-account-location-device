@@ -168,6 +168,8 @@ const ICON_NODES = {
         ['path', { d: 'M5 12h14' }],
         ['path', { d: 'M12 5v14' }]
     ],
+    // chevron-down.svg
+    chevronDown: [['path', { d: 'm6 9 6 6 6-6' }]],
     // chevron-right.svg
     chevronRight: [
         ['path', { d: 'm9 18 6-6-6-6' }]

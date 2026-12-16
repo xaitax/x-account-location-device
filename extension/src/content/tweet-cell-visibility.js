@@ -7,7 +7,7 @@ const CELL = SELECTORS.CELL;
 const AUTHOR = SELECTORS.POST_AUTHOR;
 const TEXT = SELECTORS.TWEET_TEXT;
 const MARKER = 'data-x-cell-hidden';
-const OWNED_UI = '.x-info-badge, .x-quote-placeholder';
+const OWNED_UI = '.x-info-badge, .x-quote-placeholder, .x-collapse-toggle';
 const POST_FACTS = `${ARTICLE}, ${AUTHOR}, ${TEXT}, time`;
 
 /** Native identity/language changes need a verdict pass even on visible rows. */

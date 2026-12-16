@@ -3,19 +3,24 @@ import { SELECTORS, CSS_CLASSES, qualifySelector } from '../shared/constants.js'
 import { isAccountCountThreshold } from '../shared/account-counts.js';
 import { isXWebApp, markXWebRoles } from '../shared/x-layout.js';
 import { VERIFIED_BADGE_SELECTOR } from './verified-badge.js';
-import { QUOTE_PLACEHOLDER_CLASS, tweetCells } from './post-presentation.js';
+import { COLLAPSE_BUTTON, QUOTE_PLACEHOLDER_CLASS, tweetCells } from './post-presentation.js';
 import { isPostContextAttribute } from './tweet-cell-visibility.js';
 import { watchNavigation } from './timeline-scheduler.js';
 
 export const COMBINED_USER_SELECTOR = `${SELECTORS.USERNAME}, ${SELECTORS.USER_CELL}`;
 const CONTEXT_SELECTOR = ['time', SELECTORS.TWEET, SELECTORS.USERNAME].join(', ');
+const PREVIEW_SELECTOR = SELECTORS.TWEET_TEXT +
+    ', [data-testid="Tweet-User-Avatar"], img[src*="/profile_images/"], img[src*="/default_profile_images/"]';
 
 function changesContext({ target, addedNodes, removedNodes }) {
     const author = target.closest?.(SELECTORS.USERNAME);
+    const preview = target.closest?.('[data-x-collapse-preview]');
     for (const nodes of [addedNodes, removedNodes]) {
         for (const node of nodes) {
             if (node.nodeType !== Node.ELEMENT_NODE) continue;
             if (node.matches(CONTEXT_SELECTOR) || (node.firstElementChild && node.querySelector(CONTEXT_SELECTOR))) return true;
+            if (preview && (node.matches(PREVIEW_SELECTOR) ||
+                (node.firstElementChild && node.querySelector(PREVIEW_SELECTOR)))) return true;
             // A verification mark can change without replacing its author.
             if (author && (node.matches(VERIFIED_BADGE_SELECTOR) || target.closest(VERIFIED_BADGE_SELECTOR) ||
                 (node.firstElementChild && node.querySelector(VERIFIED_BADGE_SELECTOR)))) return true;
@@ -34,7 +39,8 @@ export function watchTimeline({ isEnabled, getFilters, scanPage, refreshContext,
     let nameFrame = null;
     const pendingNameElements = new Set();
     const nameOwnerSelector = qualifySelector(COMBINED_USER_SELECTOR, '[data-x-screen-name]');
-    const ownedNameUI = `.${CSS_CLASSES.INFO_BADGE}, .${QUOTE_PLACEHOLDER_CLASS}`;
+    const filterControls = `.${QUOTE_PLACEHOLDER_CLASS}, .${COLLAPSE_BUTTON}`;
+    const ownedNameUI = `.${CSS_CLASSES.INFO_BADGE}, ${filterControls}`;
     const nameRuleActive = filters => isAccountCountThreshold(filters?.settings?.minDisplayNameDigits, 50) &&
         filters.settings.minDisplayNameDigits > 0;
     const isOwnedNameUI = node => {
@@ -135,9 +141,10 @@ export function watchTimeline({ isEnabled, getFilters, scanPage, refreshContext,
                 }
                 continue;
             }
-            if (mutation.target.closest?.(`.${QUOTE_PLACEHOLDER_CLASS}`)) continue;
-            if (contextFrame === null && Array.prototype.some.call(mutation.removedNodes, node => node.classList?.contains(QUOTE_PLACEHOLDER_CLASS)) &&
-                mutation.target.querySelector?.('[data-x-quote-block="hide"]')) {
+            if (mutation.target.closest?.(filterControls)) continue;
+            if (contextFrame === null && Array.prototype.some.call(mutation.removedNodes, node => node.matches?.(filterControls)) &&
+                (mutation.target.dataset?.xCollapseToggle ||
+                    mutation.target.querySelector?.('[data-x-quote-block="hide"], [data-x-quote-block="collapse"]'))) {
                 scheduleContextRefresh();
             }
             // One scheduled context pass covers all further structural changes.
