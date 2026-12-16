@@ -3,6 +3,7 @@ import { canonicalCountry, GOVERNMENT_LABEL } from '../shared/constants.js';
 import { matchingBlockedRegions } from '../shared/region-membership.js';
 import { extractTagsFromText } from '../shared/utils.js';
 import { findBlockedDomain, findBlockedExactUrl } from '../shared/domain-utils.js';
+import { BLOCKING_MODES, defaultBlockingMode, strongerBlockingMode } from '../shared/blocking-modes.js';
 import {
     ACCOUNT_COUNT_FILTERS, isAccountCountThreshold, matchesAccountCount, measureAccountRule
 } from '../shared/account-counts.js';
@@ -41,9 +42,11 @@ export function resolveAuthorReasons(facts, filters) {
 export function matchedCountryAction(settings, reasons, location, warning) {
     if (!reasons.includes('country')) return null;
     const mode = settings.countryActions?.[canonicalCountry(location)];
-    if (mode === 'hide') return 'hide';
-    if (mode !== 'highlight' || warning || reasons.some(reason => reason !== 'country' && reason !== 'region')) return null;
-    return 'highlight';
+    if (!Object.hasOwn(BLOCKING_MODES, mode)) return null;
+    if (warning || reasons.some(reason => reason !== 'country' && reason !== 'region')) {
+        return strongerBlockingMode(mode, defaultBlockingMode(settings)) === mode ? mode : null;
+    }
+    return mode;
 }
 
 function appendAccountRules(reasons, settings, account) {

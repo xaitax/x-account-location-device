@@ -25,7 +25,7 @@ export function renderBehavior(settings, settingSwitch) {
         'Hide whole replies and quotes of known filter matches, even in Highlight or Lists. Use Show post to reveal them.',
         { id: 'x-g-behavior-hideRelatedPosts' }));
     filtering.rows.append(settingSwitch('showVpnUsers', 'Filter accounts with location warnings',
-        'Follow Hide or Highlight when X marks a location as uncertain. This is not proof of VPN use.',
+        'Use the selected filter action when X marks a location as uncertain. This is not proof of VPN use.',
         { id: 'x-g-behavior-showVpnUsers', defaultValue: true, inverted: true }));
     filtering.rows.append(settingSwitch('locationFiltersVerifiedOnly', 'Limit location filters to verified accounts',
         'Country and region filters match only accounts with a blue, gold or grey checkmark. Your other filters still apply to every account.',

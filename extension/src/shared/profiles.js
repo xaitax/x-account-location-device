@@ -4,6 +4,7 @@ import { FILTER_SOURCES } from './filter-registry.js';
 import { ACCOUNT_COUNT_FILTERS, isAccountCountThreshold } from './account-counts.js';
 import { normalizeLinkRule } from './domain-utils.js';
 import { normalizeRegionCountrySelections } from './region-membership.js';
+import { BLOCKING_MODES } from './blocking-modes.js';
 
 export const PROFILE_MESSAGES = Object.freeze({
     GET_PROFILE_CONTEXT: 'GET_PROFILE_CONTEXT',
@@ -21,7 +22,7 @@ export const PROFILE_LIMITS = Object.freeze({ MAX_PROFILES: 50, MAX_NAME_LENGTH:
 export const PROFILE_SETTING_KEYS = Object.freeze([
     'showVpnUsers', 'alwaysShowFollowing', 'repliesOnly', 'hideRelatedPosts', 'regionCountrySelections', 'countryActions', 'locationFiltersVerifiedOnly',
     'bioTagsMatchLocation', 'linksMatchLocation', 'minFollowing', 'minPosts',
-    'minHandleDigits', 'minDisplayNameDigits', 'maxAccountAgeDays', 'defaultAvatar', 'highlightBlockedTweets', 'highlightInLists'
+    'minHandleDigits', 'minDisplayNameDigits', 'maxAccountAgeDays', 'defaultAvatar', 'highlightBlockedTweets', 'alternateBlockingMode', 'highlightInLists'
 ]);
 
 export function isProfileId(value) {
@@ -44,7 +45,7 @@ export function normalizeCountryActions(value) {
     const result = {};
     for (const [name, action] of Object.entries(value)) {
         const key = canonicalCountry(name);
-        if (!Object.hasOwn(COUNTRY_FLAGS, key) || !['hide', 'highlight'].includes(action) ||
+        if (!Object.hasOwn(COUNTRY_FLAGS, key) || !Object.hasOwn(BLOCKING_MODES, action) ||
             (Object.hasOwn(result, key) && result[key] !== action)) {
             throw new TypeError('Invalid country action.');
         }
@@ -62,6 +63,9 @@ export function profileSettings(value = {}, { partial = false, strict = true } =
         try {
             if (key === 'regionCountrySelections') setting = normalizeRegionCountrySelections(setting, { strict: true });
             else if (key === 'countryActions') setting = normalizeCountryActions(setting);
+            else if (key === 'alternateBlockingMode') {
+                if (!['', 'dim', 'collapse'].includes(setting)) throw new TypeError('Invalid alternate blocking mode.');
+            }
             else {
                 const count = ACCOUNT_COUNT_FILTERS.find(rule => rule.key === key);
                 if (count ? !isAccountCountThreshold(setting, count.max) : typeof setting !== 'boolean') {

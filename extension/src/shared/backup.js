@@ -33,6 +33,7 @@ export function prepareBackupImport(data) {
             }
             const countRule = ACCOUNT_COUNT_FILTERS.find(rule => rule.key === key);
             if (typeof value !== typeof fallback ||
+                (key === 'alternateBlockingMode' && !['', 'dim', 'collapse'].includes(value)) ||
                 (key === 'hovercardTrigger' && !['hover', 'click'].includes(value)) ||
                 (key === 'badgeSize' && !BADGE_SIZES.includes(value)) ||
                 (countRule && !isAccountCountThreshold(value, countRule.max))) {

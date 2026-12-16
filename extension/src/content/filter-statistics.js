@@ -10,7 +10,7 @@ import { ownPostId, quotedPostId, QUOTE_CARD_SELECTOR } from './post-identity.js
 import { normalizeStatisticsLocation, normalizeStatisticsDevice, STATISTICS_UNKNOWN } from '../shared/statistics-values.js';
 
 const QUOTE = QUOTE_CARD_SELECTOR;
-const MATCHED = new Set(['hide', 'highlight']);
+const MATCHED = new Set(['hide', 'highlight', 'dim', 'collapse']);
 const BATCH_SIZE = 100;
 const HOT_CACHE_SIZE = 2000;
 const MAX_PENDING_POSTS = 2000;
@@ -52,7 +52,8 @@ export function filteredPostsInArticle(article, getInfo) {
     }
     // A hidden parent already removes the quote from the timeline. Do not
     // record its independently marked child as another filtering action.
-    if (article.dataset.xLangBlock === 'hide' || main?.dataset.xBlock === 'hide') return posts;
+    if (article.dataset.xLangBlock === 'hide' || main?.dataset.xBlock === 'hide' ||
+        article.dataset.xPostCollapse === 'collapsed') return posts;
     for (const author of authors) {
         const card = quoteOf(author, article);
         if (!card || !MATCHED.has(author.dataset.xQuoteBlock)) continue;

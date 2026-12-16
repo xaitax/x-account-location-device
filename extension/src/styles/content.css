@@ -894,19 +894,19 @@
    (data-xp-cell), and one row can hold a whole conversation. There the highlighted
    post's own frame carries the highlight, edge to edge as the article does in
    classic X. A post outside any row keeps its own. */
-.x-tweet-highlighted:not([data-xp-cell] *),
-:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):has([data-x-block="highlight"]),
+.x-tweet-highlighted:not([data-xp-cell] *):not([data-x-post-collapse]),
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):not([data-x-post-collapse]):has([data-x-block="highlight"]),
 :is([data-testid="UserCell"], [data-xp-user-cell])[data-x-block="highlight"],
-:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *))[data-x-lang-block="highlight"],
-:is([data-xp-cell], [data-xp-cell] div):has(> article[data-xp-post]:is(.x-tweet-highlighted, [data-x-lang-block="highlight"]), > article[data-xp-post] [data-x-block="highlight"]),
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):not([data-x-post-collapse])[data-x-lang-block="highlight"],
+:is([data-xp-cell], [data-xp-cell] div):has(> article[data-xp-post]:not([data-x-post-collapse]):is(.x-tweet-highlighted, [data-x-lang-block="highlight"]), > article[data-xp-post]:not([data-x-post-collapse]) [data-x-block="highlight"]),
 :is(article[data-testid="tweet"], article[data-xp-post]) [data-x-quote-state="highlight"] {
     background-color: var(--xp-filter-surface) !important;
 }
-.x-tweet-highlighted:not([data-xp-cell] *),
-:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):has([data-x-block="highlight"]),
+.x-tweet-highlighted:not([data-xp-cell] *):not([data-x-post-collapse]),
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):not([data-x-post-collapse]):has([data-x-block="highlight"]),
 :is([data-testid="UserCell"], [data-xp-user-cell])[data-x-block="highlight"],
-:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *))[data-x-lang-block="highlight"],
-:is([data-xp-cell], [data-xp-cell] div):has(> article[data-xp-post]:is(.x-tweet-highlighted, [data-x-lang-block="highlight"]), > article[data-xp-post] [data-x-block="highlight"]) {
+:is(article[data-testid="tweet"], article[data-xp-post]:not([data-xp-cell] *)):not([data-x-post-collapse])[data-x-lang-block="highlight"],
+:is([data-xp-cell], [data-xp-cell] div):has(> article[data-xp-post]:not([data-x-post-collapse]):is(.x-tweet-highlighted, [data-x-lang-block="highlight"]), > article[data-xp-post]:not([data-x-post-collapse]) [data-x-block="highlight"]) {
     box-shadow: inset var(--xp-filter-rail-width) 0 0 var(--xp-filter-accent) !important;
 }
 /* Quote media reaches the frame edge and would cover an inset shadow on the card.
@@ -945,7 +945,8 @@
     border-radius: 0 !important;
     background: transparent !important;
 }
-/* Collapse the card's real content (avatar, name, text, media) */
+/* Hide retains the original reveal-only treatment. Collapse previews use the
+   native header and first line instead. */
 :is(article[data-testid="tweet"], article[data-xp-post]) [data-x-quote-state="hide"] > :not(.x-quote-placeholder),
 :is(article[data-testid="tweet"], article[data-xp-post])[data-x-related-block="hide"] > :not(.x-related-placeholder) {
     display: none !important;
@@ -990,6 +991,82 @@
 .x-quote-placeholder-action svg { flex-shrink: 0; }
 .x-quote-placeholder:hover { border-color: var(--xp-text-dim); }
 .x-quote-placeholder:focus-visible { outline: 2px solid var(--xp-accent); outline-offset: -3px; }
+
+article[data-x-post-collapse] {
+    inline-size: 100% !important;
+    box-sizing: border-box !important;
+    min-inline-size: 0 !important;
+    align-self: stretch !important;
+}
+/* Classic X adds its top gap as a sibling that the preview hides. */
+article[data-x-post-collapse="collapsed"][data-x-collapse-preview] {
+    padding-block-start: 12px !important;
+}
+[data-x-collapse-toggle] {
+    --xp-collapse-button-width: 30px;
+    position: relative !important;
+    min-block-size: 42px;
+}
+[data-x-collapse-toolbar] {
+    padding-inline-end: calc(var(--xp-collapse-button-width) + 10px) !important;
+    box-sizing: border-box !important;
+    min-inline-size: 0 !important;
+}
+[data-x-collapse-toggle] > .x-collapse-toggle {
+    appearance: none;
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 12px;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    inline-size: var(--xp-collapse-button-width);
+    block-size: var(--xp-collapse-button-width);
+    box-sizing: border-box;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--xp-text-dim);
+    cursor: pointer;
+}
+.x-collapse-toggle:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.x-collapse-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.x-collapse-toggle > svg { transition: transform 120ms ease; }
+.x-collapse-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+[data-x-collapse-preview] > :not([data-x-collapse-part], .x-collapse-toggle),
+[data-x-collapse-preview] [data-x-collapse-part="path"] > :not([data-x-collapse-part]) {
+    display: none !important;
+}
+[data-x-collapse-preview] > [data-x-collapse-part] { opacity: 0.55 !important; }
+[data-x-collapse-preview] :is([data-x-collapse-part="path"], [data-x-collapse-part="text"]) {
+    min-width: 0 !important;
+}
+[data-x-collapse-preview] [data-x-collapse-part="text"] {
+    display: -webkit-box !important;
+    -webkit-box-orient: vertical !important;
+    -webkit-line-clamp: 1 !important;
+    overflow: hidden !important;
+    opacity: 0.6 !important;
+}
+/* A direct text child does not inherit the 55% opacity of a preview wrapper. */
+[data-x-collapse-preview] > [data-x-collapse-part="text"] { opacity: 0.33 !important; }
+:is(article[data-testid="tweet"], article[data-xp-post]):is(:has([data-x-block="dim"]), [data-x-lang-block="dim"]):not([data-x-post-collapse="collapsed"], [data-x-related-block="hide"]),
+[data-x-quote-state="dim"] {
+    opacity: 0.35;
+    transition: opacity 150ms ease;
+}
+:is(article[data-testid="tweet"], article[data-xp-post]):is(:has([data-x-block="dim"]), [data-x-lang-block="dim"]):is(:hover, :focus-within),
+[data-x-quote-state="dim"]:is(:hover, :focus-within) {
+    opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+    .x-collapse-toggle > svg { transition: none; }
+    :is(article[data-testid="tweet"], article[data-xp-post]):is(:has([data-x-block="dim"]), [data-x-lang-block="dim"]),
+    [data-x-quote-state="dim"] {
+        transition: none;
+    }
+}
 @media (max-width: 480px) {
     .x-quote-placeholder { grid-template-columns: 18px minmax(0, 1fr); }
     .x-quote-placeholder-action { grid-column: 2; }
