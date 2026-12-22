@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 
 // A structural DOM double with compound selectors (tag, #id, .class, [attr],
-// [attr="value"], [attr^="value"]) and comma lists. The fixtures mirror markup
-// recorded from the signed-in rebuilt app on 2026-12-08; browser QA covers layout.
+// [attr="value"], [attr^="value"], [attr$="value"]) and comma lists. The fixtures
+// mirror markup recorded from the signed-in rebuilt app on 2026-12-08 and, for author
+// blocks, quote cards and phones, on 2026-12-21; browser QA covers layout.
 class Node {
     parentElement = null;
     get parentNode() { return this.parentElement; }
@@ -27,7 +28,7 @@ class Text extends Node {
 
 function parseSelector(part) {
     const simple = part.trim();
-    const attribute = /\[([\w-]+)(?:(\^?=)"([^"]*)")?\]/g;
+    const attribute = /\[([\w-]+)(?:([\^$]?=)"([^"]*)")?\]/g;
     // Ids and classes are read outside attribute values: [href^="#icon"] is not an id.
     const outside = simple.replace(attribute, '');
     return {
@@ -93,6 +94,7 @@ class Element extends Node {
                 if (!this.hasAttribute(name)) return false;
                 if (operator === '=') return this.getAttribute(name) === value;
                 if (operator === '^=') return this.getAttribute(name).startsWith(value);
+                if (operator === '$=') return this.getAttribute(name).endsWith(value);
                 return true;
             });
         });
@@ -155,19 +157,41 @@ const {
 const checkmark = kind => h('span', { 'aria-label': 'Verified account', role: 'button' },
     h('svg', {}, h('use', { href: `#icon-verified-${kind}-color` })));
 
-function authorGroup(handle, name, time, statusPath, check = 'premium') {
-    const anchor = h('div', { id: 'base-ui-_r_2oq_', 'data-anchor-to-hovered-child': '' },
-        h('div', {}, h('a', { class: 'x-link', href: `/${handle}` }, h('div', { class: 'x-avatar' }, h('img', { alt: `@${handle}` })))),
-        h('a', { class: 'x-link', href: `/${handle}` }, h('div', { dir: 'auto' }, h('span', {}, name))),
-        h('div', {}, ...(check ? [checkmark(check)] : [])),
-        h('div', {}, h('a', { class: 'x-link', href: `/${handle}` }, h('span', { dir: 'ltr' }, `@${handle}`))));
-    const date = h('span', {}, h('a', { class: 'x-link', href: statusPath }, time));
-    return { group: h('div', { class: 'x-middot-group' }, anchor, date), anchor, date };
+/**
+ * A post's author block: avatar, then X's "-author" line with name and handle, then
+ * "· time". Desktop wraps the block in X's profile hover card; phones render it bare (#107).
+ */
+function authorGroup(handle, name, time, statusPath, check = 'premium', { hover = true } = {}) {
+    const line = h('div', { id: '_r_2or_-author' },
+        h('span', {}, h('a', { class: 'x-link', href: `/${handle}` }, h('div', { dir: 'auto' }, h('span', {}, name))),
+            h('div', {}, ...(check ? [checkmark(check)] : []))),
+        h('span', {}, h('a', { class: 'x-link', href: `/${handle}`, tabindex: '-1' }, h('span', { dir: 'ltr' }, `@${handle}`))));
+    const anchor = h('div', hover ? { id: 'base-ui-_r_2oq_', 'data-anchor-to-hovered-child': '' } : {},
+        h('div', {}, h('a', { class: 'x-link', href: `/${handle}`, tabindex: '-1' },
+            h('div', { class: 'x-avatar' }, h('img', { alt: `@${handle}` })))),
+        line);
+    const date = h('span', {}, h('a', { class: 'x-link', id: '_r_2os_-time', href: statusPath }, time));
+    return { group: h('div', { class: 'x-middot-group' }, anchor, date), anchor, date, line };
 }
 
-function post(handle, name, id, { text = 'Post text', lang = 'en', quote = null, check = 'premium' } = {}) {
+/**
+ * A quoted author's block. The whole quote card is one link, so the block has no links,
+ * and its avatar is a hidden image. Phones again render it without the hover card (#107).
+ */
+function quoteAuthorGroup(handle, name, time, check = 'premium', { hover = true } = {}) {
+    const anchor = h('div', hover ? { id: 'base-ui-_r_5k_', 'data-anchor-to-hovered-child': '' } : {},
+        h('div', { 'aria-hidden': 'true' }, h('img', { alt: name })),
+        h('div', {},
+            h('span', {}, h('div', { dir: 'auto' }, h('span', {}, name)),
+                h('div', {}, ...(check ? [h('svg', {}, h('use', { href: `#icon-verified-${check}-color` }))] : []))),
+            h('span', {}, h('span', { dir: 'ltr' }, `@${handle}`))));
+    const date = h('span', {}, h('span', { id: '_r_5l_', 'data-base-ui-tooltip-trigger': '' }, time));
+    return { group: h('div', {}, anchor, date), anchor, date };
+}
+
+function post(handle, name, id, { text = 'Post text', lang = 'en', quote = null, check = 'premium', hover = true } = {}) {
     const path = `/${handle}/status/${id}`;
-    const author = authorGroup(handle, name, 'Nov 6', path, check);
+    const author = authorGroup(handle, name, 'Nov 6', path, check, { hover });
     const body = h('div', { class: 'whitespace-pre-wrap', dir: 'auto', lang }, h('span', {}, text));
     const article = h('article', {}, h('div', {}, h('div', { 'data-post-avatar': 'true' })), author.group, body);
     if (quote) article.append(quote.frame);
@@ -176,9 +200,9 @@ function post(handle, name, id, { text = 'Post text', lang = 'en', quote = null,
     return { row: h('li', { 'data-index': '0' }, wrapper), wrapper, article, author, body };
 }
 
-function quoteCard(handle, name, id, nested = null, { check = 'premium' } = {}) {
+function quoteCard(handle, name, id, nested = null, { check = 'premium', hover = true } = {}) {
     const path = `/${handle}/status/${id}`;
-    const author = authorGroup(handle, name, '5h', path, check);
+    const author = quoteAuthorGroup(handle, name, '5h', check, { hover });
     const body = h('div', { class: 'whitespace-pre-wrap', dir: 'auto', lang: 'ja' }, h('span', {}, 'Quoted text'));
     const article = h('article', {}, h('div', {}, author.group), body);
     if (nested) article.append(nested.frame);
@@ -279,6 +303,65 @@ const main = (...children) => {
     assert.equal(xwebScreenName(timeline.author.group), 'alice');
     assert.equal(xwebScreenName(quote.author.group), 'bob');
     assert.equal(xwebNameField(timeline.author.group).textContent, 'Alice');
+
+    // Quote cards link as a whole, so their authors have no links of their own.
+    assert.ok(nestedQuote.author.group.hasAttribute(XP_ROLE.AUTHOR), 'an author quoted inside a quote is marked');
+    assert.equal(xwebScreenName(nestedQuote.author.group), 'carol');
+    assert.deepEqual(xwebBadgeSlot(quote.author.group), { target: quote.author.group, ref: quote.author.date },
+        'a quoted author\'s badge sits after the hover anchor, before the time');
+    assert.equal(xwebNameField(quote.author.group).textContent, 'Bob', 'a quoted author\'s name has no link');
+    assert.equal(document.querySelectorAll(`[${XP_ROLE.AUTHOR}]`).length, 3, 'one author block per account shown');
+
+    // A hover card without a profile link outside quote cards is never an author.
+    const stray = h('div', { 'data-anchor-to-hovered-child': '' }, h('span', { dir: 'ltr' }, '@mallory'));
+    const strayRow = h('div', {}, stray);
+    timeline.body.append(strayRow);
+    markXWebRoles([stray]);
+    assert.ok(!strayRow.hasAttribute(XP_ROLE.AUTHOR));
+    strayRow.remove();
+
+    // Author blocks never sit in post text: a mention there is not an author, with or
+    // without its own link, in a post or in a quote card (which links as a whole).
+    const mention = (handle, linked) => {
+        const label = h('span', { dir: 'ltr' }, `@${handle}`);
+        const card = h('div', { 'data-anchor-to-hovered-child': '' }, linked ? h('a', { href: `/${handle}` }, label) : label);
+        return h('span', {}, card);
+    };
+    const mentions = [mention('dave', false), mention('erin', true)];
+    quote.body.append(mentions[0]);
+    timeline.body.append(mentions[1]);
+    markXWebRoles(document.body);
+    assert.ok(!mentions[0].hasAttribute(XP_ROLE.AUTHOR), 'a mention in quoted text is not the quoted author');
+    assert.ok(!mentions[1].hasAttribute(XP_ROLE.AUTHOR), 'a linked mention in post text is not an author');
+    assert.equal(document.querySelectorAll(`[${XP_ROLE.AUTHOR}]`).length, 3, 'mentions add no author blocks');
+    for (const node of mentions) node.remove();
+}
+
+// --- Phones: the same author blocks without X's hover cards (issue #107) ---
+{
+    resetPage();
+    const nestedQuote = quoteCard('carol', 'Carol', '3003', null, { hover: false });
+    const quote = quoteCard('bob', 'Bob', '2002', nestedQuote, { hover: false });
+    const phone = post('alice', 'Alice', '1001', { quote, hover: false });
+    main(h('ul', {}, phone.row));
+    markXWebRoles(document);
+    assert.equal(document.querySelectorAll('[data-anchor-to-hovered-child]').length, 0);
+    for (const [author, handle, name] of [[phone.author, 'alice', 'Alice'], [quote.author, 'bob', 'Bob'],
+        [nestedQuote.author, 'carol', 'Carol']]) {
+        assert.ok(author.group.hasAttribute(XP_ROLE.AUTHOR), `@${handle}'s author block is marked on a phone`);
+        assert.ok(!author.anchor.hasAttribute(XP_ROLE.AUTHOR));
+        assert.equal(xwebScreenName(author.group), handle);
+        assert.equal(xwebNameField(author.group).textContent, name);
+        assert.deepEqual(xwebBadgeSlot(author.group), { target: author.group, ref: author.date },
+            `@${handle}'s badge sits after the author block, before the time`);
+    }
+    assert.equal(document.querySelectorAll(`[${XP_ROLE.AUTHOR}]`).length, 3, 'nothing else is an author');
+
+    // A hidden image that does not start an author block (a quoted photo) is not an author.
+    const photo = h('div', {}, h('div', { 'aria-hidden': 'true' }, h('img', { alt: '' })), h('div', {}, 'Photo'));
+    quote.article.append(photo);
+    markXWebRoles([photo]);
+    assert.ok(!quote.article.hasAttribute(XP_ROLE.AUTHOR) && !photo.hasAttribute(XP_ROLE.AUTHOR));
 }
 
 // --- A post rendered in parts is marked once its author arrives ---
@@ -426,11 +509,18 @@ const main = (...children) => {
 
     // Hiding one post of a conversation row takes its padded, bordered frame along (issue #86),
     // for exactly the states that hide the post itself, and never the row with its other posts.
-    const frameHide = `[${XP_ROLE.CELL}] div:has(> article[${XP_ROLE.POST}].x-tweet-blocked, ` +
-        `> article[${XP_ROLE.POST}] [data-x-block="hide"], ` +
-        `> article[${XP_ROLE.POST}][data-x-lang-block="hide"]:not([data-x-related-block="hide"])) {
-    display: none !important;`;
-    assert.ok(content.includes(frameHide), 'a hidden post leaves no empty frame in its row');
+    // A post that also replies to or quotes a filtered post shows its "Show post" placeholder
+    // instead, so its frame stays, as its row does in tweet-cell-visibility.js (issue #100).
+    const rules = content.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map(rule => rule.split('{'))
+        .filter(parts => parts.length === 2).map(([selector, body]) => ({ selector: selector.trim(), body }));
+    const frameRules = rules.filter(rule => rule.selector.startsWith(`[${XP_ROLE.CELL}] div:has(`));
+    assert.equal(frameRules.length, 1, 'one rule hides the frame of a hidden post');
+    assert.match(frameRules[0].body, /display:\s*none\s*!important/);
+    const hidden = frameRules[0].selector;
+    const branches = hidden.slice(hidden.indexOf(':has(') + 5, hidden.lastIndexOf(')')).split(/,\s*(?=>)/).map(part => part.trim());
+    const framePost = `> article[${XP_ROLE.POST}]:not([data-x-related-block="hide"], [data-x-related-block="shown"])`;
+    assert.deepEqual(branches, [`${framePost}.x-tweet-blocked`, `${framePost} [data-x-block="hide"]`,
+        `${framePost}[data-x-lang-block="hide"]`], 'every hidden state keeps the frame of a post showing its placeholder');
 }
 
 // --- Profile header ---

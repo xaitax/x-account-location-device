@@ -874,15 +874,39 @@
 
 /* Hide X's empty native frame with a fully filtered row (issue #86). The
    controller preserves visible siblings, nested quotes and Show post controls.
-   Each selector names the classic app's test id and the rebuilt app's X-Posed
-   mark (data-xp-*, see shared/x-layout.js). */
-:is([data-testid="cellInnerDiv"], [data-xp-cell])[data-x-cell-hidden="true"] {
+   This rule covers the classic app's rows; the rebuilt app's rows carry the
+   X-Posed mark (data-xp-*, see shared/x-layout.js) and follow below. */
+[data-testid="cellInnerDiv"][data-x-cell-hidden="true"] {
+    display: none !important;
+}
+/* X's new design positions every row from a stored height and re-measures a row only
+   while it still has a height above zero. A display: none row measures 0, so X keeps
+   the old height and the rows below stay where they were, leaving the hidden post's
+   space blank (issue #100). The row therefore keeps a 1px box that X can measure. */
+[data-xp-cell][data-x-cell-hidden="true"] {
+    block-size: 1px !important;
+    min-block-size: 0 !important;
+    max-block-size: 1px !important;
+    margin-block: 0 !important;
+    padding-block: 0 !important;
+    border-block-width: 0 !important;
+    overflow: hidden !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+[data-xp-cell][data-x-cell-hidden="true"] > * {
     display: none !important;
 }
 /* X's new design gives each post its own padded, bordered frame, and one row can hold
    a whole conversation. A hidden post takes its frame along, so no empty strip stays
-   between the posts that remain. The states match the rules that hide the post. */
-[data-xp-cell] div:has(> article[data-xp-post].x-tweet-blocked, > article[data-xp-post] [data-x-block="hide"], > article[data-xp-post][data-x-lang-block="hide"]:not([data-x-related-block="hide"])) {
+   between the posts that remain. The states match the rules that hide the post.
+   A post that also replies to or quotes a filtered post shows its "Show post"
+   placeholder instead, so its frame stays, as its row does in
+   tweet-cell-visibility.js (issue #100). */
+[data-xp-cell] div:has(
+    > article[data-xp-post]:not([data-x-related-block="hide"], [data-x-related-block="shown"]).x-tweet-blocked,
+    > article[data-xp-post]:not([data-x-related-block="hide"], [data-x-related-block="shown"]) [data-x-block="hide"],
+    > article[data-xp-post]:not([data-x-related-block="hide"], [data-x-related-block="shown"])[data-x-lang-block="hide"]) {
     display: none !important;
 }
 

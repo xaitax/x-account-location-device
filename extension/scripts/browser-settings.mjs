@@ -288,7 +288,7 @@ async function checkSetupGuide(open, release, picture) {
 
 // Open all three shortcuts from a fresh Settings page so both lazy editor paths run.
 async function checkReleaseShortcuts(page, local, release, ready, picture) {
-    for (const focusId of ['x-g-editor-title', 'opt-region-labels', 'x-g-behavior-repliesOnly']) {
+    for (const focusId of ['x-g-editor-title', 'x-g-behavior-hideRelatedPosts', 'x-g-behavior-repliesOnly']) {
         await page.goto(local + 'options.html?whats-new=true');
         await ready();
         const link = '.whats-new-open[data-focus-id="' + focusId + '"]';
@@ -299,7 +299,7 @@ async function checkReleaseShortcuts(page, local, release, ready, picture) {
             await finishTransitions(page);
             await picture(page, 'whats-new');
         }
-        if (focusId === 'opt-region-labels') {
+        if (focusId === 'x-g-behavior-hideRelatedPosts') {
             await page.setViewport({ width: 390, height: 844 });
             await finishTransitions(page);
             const banner = await page.$('#whats-new-banner');
@@ -318,8 +318,8 @@ async function checkReleaseShortcuts(page, local, release, ready, picture) {
             await ready();
             assert.equal(await page.$eval('#whats-new-banner', el => el.offsetHeight), 0);
         }
-        if (focusId === 'opt-region-labels') {
-            assert.equal(await page.$eval('#opt-region-labels', el => el.getBoundingClientRect().bottom <= innerHeight), true);
+        if (focusId === 'x-g-behavior-hideRelatedPosts') {
+            assert.equal(await page.$eval('#x-g-behavior-hideRelatedPosts', el => el.getBoundingClientRect().bottom <= innerHeight), true);
             await page.setViewport({ width: 1440, height: 900 });
         }
         console.log('PASS release shortcut', focusId);

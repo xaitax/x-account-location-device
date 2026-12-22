@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md">Version 5.1</a> ·
+  <a href="CHANGELOG.md">Version 5.2</a> ·
   <a href="#install">Install</a> ·
   <a href="#what-the-badge-shows">Badges</a> ·
   <a href="#account-cards">Account cards</a> ·
@@ -48,7 +48,7 @@ X-Posed is a free, open-source browser extension. It brings the information from
 
 Install it, reload X and browse while signed in. Badges appear as you scroll, in X’s classic design and in the new design X is rolling out, with nothing to switch. A short setup guide opens after installing: it explains the badge and the account card, blocks countries or whole regions with a tap, and lets you choose Hide or Highlight. Open it again anytime from **Setup guide** in the popup or **Settings → About**. To fine-tune your feed later, choose **Manage filters** in the extension popup.
 
-This README describes source version 5.1.0. Store updates roll out separately. To run your own build, see [Build from source](#build-from-source).
+This README describes source version 5.2.0. Store updates roll out separately. To run your own build, see [Build from source](#build-from-source).
 
 **iPhone and iPad:** the separate [X-Posed Location](https://apps.apple.com/us/app/x-posed-location/id6755918713) app looks up usernames. It isn't the browser extension and doesn't change your timeline.
 

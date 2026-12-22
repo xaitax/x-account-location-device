@@ -2,6 +2,22 @@
 
 All notable changes to X-Posed will be documented in this file.
 
+## [5.2.0] - 2026-12-22
+
+X-Posed 5.2 fixes several problems on X’s new design.
+
+### Fixes
+
+- Hidden posts no longer leave blank gaps on X’s new design ([#106](https://github.com/xaitax/x-account-location-device/issues/106)).
+- Replies and quotes of filtered posts keep their **Show post** button, even when their own author is filtered too.
+- Quoted posts show flags again and collapse when they match your filters.
+- Flags and filters now work in mobile browsers ([#107](https://github.com/xaitax/x-account-location-device/issues/107)).
+- Replies-only filtering, hiding replies and quotes of filtered posts, and profile details now work right away on posts you open from a link or after a reload ([#96](https://github.com/xaitax/x-account-location-device/issues/96)).
+
+### Thank you
+
+Thanks to **@Swiftpaws** for the gap fix and report, and **@Janzzze** for reporting the mobile problem.
+
 ## [5.1.0] - 2026-12-13
 
 X-Posed 5.1 brings major improvements under the hood to make the extension faster, more reliable and easier to maintain.

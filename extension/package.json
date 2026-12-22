@@ -1,6 +1,6 @@
 {
   "name": "x-posed-extension",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "See where X (Twitter) accounts are based with country flags. Block countries, regions and new accounts from your feed.",
   "type": "module",
   "scripts": {

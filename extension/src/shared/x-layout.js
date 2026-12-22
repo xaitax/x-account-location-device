@@ -8,7 +8,8 @@
  * its own data-xp-* attributes. SELECTORS (constants.js) and the stylesheets list
  * both forms, so the observer, filters and CSS work in whichever app X serves.
  *
- * Structure observed first-hand in the signed-in rebuilt app (build f62c27b4, 2026-12-08).
+ * Structure observed first-hand in the signed-in rebuilt app (build f62c27b4, 2026-12-08;
+ * author blocks in quote cards and on phones: build a51e8fb7, 2026-12-21).
  * Only simple selectors and tree walks are used here, never class names from X's
  * utility CSS, which change with any restyle.
  */
@@ -34,6 +35,9 @@ export const XP_ROLE = Object.freeze({
 // X opens its profile hover card for anything inside this element, including
 // content added to it (measured 2026-12-08). Badges therefore sit next to it.
 const HOVER_ANCHOR = '[data-anchor-to-hovered-child]';
+// The name line of a post's author block. Its id comes from React's useId and is the
+// same with and without the hover card (recorded 2026-12-21).
+const AUTHOR_LINE = '[id$="-author"]';
 const STATUS_PATH = /^\/[A-Za-z0-9_]{1,15}\/status\/[1-9][0-9]{0,19}\/?$/;
 const PROFILE_PATH = /^\/([A-Za-z0-9_]{1,15})\/?$/;
 const HANDLE_TEXT = /^@([A-Za-z0-9_]{1,15})$/;
@@ -81,7 +85,46 @@ export function xwebNameField(container) {
         const link = field.closest('a[href]');
         if (link && container.contains(link) && PROFILE_PATH.test(link.getAttribute('href') || '')) return field;
     }
+    // A quote card links as a whole, so its author's name has no link of its own.
+    if (container.hasAttribute(XP_ROLE.AUTHOR) && container.closest(`[${XP_ROLE.QUOTE}]`)) {
+        return container.querySelector('div[dir="auto"]');
+    }
     return null;
+}
+
+/**
+ * A quoted author's block on a phone: the hidden avatar image, then name and handle.
+ * Desktop wraps the same block in the hover card.
+ */
+function isQuoteAvatarBlock(element) {
+    const [avatar, names, ...rest] = element.children;
+    return rest.length === 0 && !!names && !!avatar?.matches('div[aria-hidden="true"]') &&
+        avatar.children.length === 1 && avatar.children[0].tagName === 'IMG' && !!xwebHandleIn(names);
+}
+
+/** Whether an element is an author block (see authorBlocksOf). */
+function isAuthorBlock(element) {
+    return element.matches(HOVER_ANCHOR) || Array.from(element.children).some(child => child.matches(AUTHOR_LINE)) ||
+        isQuoteAvatarBlock(element);
+}
+
+/**
+ * The author blocks of a post and its quote cards: avatar, name and handle, each
+ * followed by "· time". Desktop X wraps every block in its profile hover card. Phones
+ * render the same blocks without it (issue #107): a post's block still holds X's
+ * "-author" name line, and a quote's block starts with its hidden avatar.
+ */
+function authorBlocksOf(post) {
+    const blocks = new Set(post.querySelectorAll(HOVER_ANCHOR));
+    for (const line of post.querySelectorAll(AUTHOR_LINE)) {
+        if (line.parentElement) blocks.add(line.parentElement);
+    }
+    for (const quote of post.querySelectorAll(`[${XP_ROLE.QUOTE}]`)) {
+        for (const avatar of quote.querySelectorAll('div[aria-hidden="true"]')) {
+            if (avatar.parentElement && isQuoteAvatarBlock(avatar.parentElement)) blocks.add(avatar.parentElement);
+        }
+    }
+    return blocks;
 }
 
 function topPostOf(element) {
@@ -98,10 +141,14 @@ function markPost(post) {
     for (const card of post.querySelectorAll('[role="link"][data-href]')) {
         if (STATUS_PATH.test(card.getAttribute('data-href'))) setRole(card, XP_ROLE.QUOTE);
     }
-    for (const anchor of post.querySelectorAll(HOVER_ANCHOR)) {
-        // The author anchor holds a profile link and the handle; other anchors do not.
-        if (anchor.parentElement && anchor.querySelector('a[href]') && xwebHandleIn(anchor)) {
-            setRole(anchor.parentElement, XP_ROLE.AUTHOR);
+    for (const block of authorBlocksOf(post)) {
+        // An author block holds the handle and a profile link. Quote cards link as a
+        // whole, so a quoted author's block has no link of its own (2026-12-21).
+        // Mentions in the post text are never authors.
+        const text = block.closest('div[dir="auto"][lang]');
+        if (block.parentElement && !(text && post.contains(text)) && xwebHandleIn(block) &&
+            (block.querySelector('a[href]') || block.closest(`[${XP_ROLE.QUOTE}]`))) {
+            setRole(block.parentElement, XP_ROLE.AUTHOR);
         }
     }
     for (const text of post.querySelectorAll('div[dir="auto"][lang]')) {
@@ -192,7 +239,7 @@ function nameBlockOf(cell, handleNode) {
 
 /**
  * Where a badge goes in the rebuilt app, always outside X's hover anchors:
- * - posts and quotes: after the author anchor, before "· time";
+ * - posts and quotes: after the author block, before "· time";
  * - profile header: right after the "@handle" text;
  * - people rows: after the name and handle block, which is X's hover trigger.
  *   The stylesheet then draws it right after the marked handle (see keepBadgeRoom).
@@ -201,8 +248,8 @@ function nameBlockOf(cell, handleNode) {
  */
 export function xwebBadgeSlot(container) {
     if (!container) return null;
-    const anchor = Array.from(container.children).find(child => child.matches(HOVER_ANCHOR));
-    if (anchor) return { target: container, ref: anchor.nextSibling };
+    const block = Array.from(container.children).find(isAuthorBlock);
+    if (block) return { target: container, ref: block.nextSibling };
     const found = xwebHandleIn(container);
     if (!found) return null;
     if (container.hasAttribute(XP_ROLE.PROFILE)) {

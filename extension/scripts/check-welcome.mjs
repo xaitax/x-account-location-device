@@ -156,7 +156,7 @@ const workerBundle = await rollup({ input: fileURLToPath(new URL('../src/backgro
 const { output } = await workerBundle.generate({ format: 'iife', name: 'WorkerUnderTest' });
 await workerBundle.close();
 
-function workerHarness(memory = {}, version = '5.1.0') {
+function workerHarness(memory = {}, version = '5.2.0') {
     const broadcasts = [], created = [];
     const fromJSON = value => vm.runInContext(`JSON.parse(${JSON.stringify(JSON.stringify(value))})`, context);
     const event = { addListener() {} };
@@ -275,24 +275,24 @@ await check('A new install opens the guide', async () => {
     assert.ok(h.created[0].url.endsWith('welcome/welcome.html'), h.created[0].url);
 });
 
-await check('Updating from 5.0 opens the 5.1 notice once, without replaying setup', async () => {
+await check('Updating from 5.1 opens the 5.2 notice once, without replaying setup', async () => {
     const h = workerHarness();
-    await h.worker.handleInstalled({ reason: 'update', previousVersion: '5.0.0' });
+    await h.worker.handleInstalled({ reason: 'update', previousVersion: '5.1.0' });
     assert.deepEqual(h.created.map(tab => tab.url), ['extension://id/options/options.html?whats-new=true']);
-    assert.equal(h.memory[STORAGE_KEYS.LAST_VERSION], '5.1.0');
+    assert.equal(h.memory[STORAGE_KEYS.LAST_VERSION], '5.2.0');
     assert.equal(h.memory[STORAGE_KEYS.WHATS_NEW_SEEN], false);
 });
 
 await check('An opted-out update leaves the notice in Settings without opening a tab', async () => {
     const h = workerHarness({ [STORAGE_KEYS.SETTINGS]: { openChangelogOnUpdate: false } });
-    await h.worker.handleInstalled({ reason: 'update', previousVersion: '5.0.0' });
+    await h.worker.handleInstalled({ reason: 'update', previousVersion: '5.1.0' });
     assert.deepEqual(h.created, []);
     assert.equal(h.memory[STORAGE_KEYS.WHATS_NEW_SEEN], false);
 });
 
 await check('Patch updates and reloads leave a dismissed notice closed', async () => {
-    const h = workerHarness({ [STORAGE_KEYS.WHATS_NEW_SEEN]: true }, '5.1.1');
-    for (const previousVersion of ['5.1.0', '5.1.1']) {
+    const h = workerHarness({ [STORAGE_KEYS.WHATS_NEW_SEEN]: true }, '5.2.1');
+    for (const previousVersion of ['5.2.0', '5.2.1']) {
         await h.worker.handleInstalled({ reason: 'update', previousVersion });
     }
     assert.deepEqual(h.created, []);

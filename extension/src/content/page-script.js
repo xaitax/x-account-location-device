@@ -14,6 +14,7 @@ import { parseAccountResponse } from '../shared/account-response.js';
 import { FOLLOWING_LIMITS, isFollowingHandle, projectFollowingUser, readFollowingViewer } from '../shared/following-data.js';
 import { POST_RELATION_LIMITS, collectPostRelations } from '../shared/post-relations.js';
 import { CHAT_LIMITS, isChatUsersUrl, projectChatIdentities } from '../shared/chat-data.js';
+import { EMBEDDED_LIMITS, readEmbeddedPayloads } from '../shared/embedded-data.js';
 import { API_CONFIG } from '../shared/constants.js';
 import { generateFallbackHeaders } from '../shared/x-api-headers.js';
 
@@ -85,6 +86,12 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
     let chatGeneration = 0;
     let chatViewer = null;
     let shadowNotificationPending = false;
+    // X's rebuilt app writes the first results of a directly opened post, search or
+    // profile into the page itself (see shared/embedded-data.js). Read from the page's
+    // own scripts while it loads, they wait here, as in X's own query cache, until the
+    // content script's preferences arrive. The page belongs to the account that was
+    // signed in when it started loading.
+    const embedded = { payloads: [], length: 0, viewer: readFollowingViewer() };
 
     // A shadow attached to an existing host produces no document mutation.
     // Signal open roots without exposing a root, touching its tree or changing
@@ -163,6 +170,7 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
             }
         } catch { /* Invalid settings disable passive post harvesting. */ }
         if (!postRelationContext) postRelationEpoch++;
+        else if (postRelationContext.epoch !== previous?.epoch) replayEmbedded({ relations: true });
     });
 
     window.addEventListener(EVENT_SET_FOLLOWING, event => {
@@ -178,6 +186,8 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         } catch { /* An invalid preference always disables relationship harvesting. */ }
         if (!followingContext || previousContext?.viewer !== followingContext.viewer ||
             previousContext?.generation !== followingContext.generation) followingMutations.clear();
+        if (followingContext && (previousContext?.viewer !== followingContext.viewer ||
+            previousContext?.generation !== followingContext.generation)) replayEmbedded({ following: true });
     });
 
     function hasCurrentFollowingContext() {
@@ -332,16 +342,20 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         xhrTaps: 0,
         responses: 0,
         usersEmitted: 0,
+        // Inline scripts of this page that held X's responses (see watchEmbeddedData).
+        embeddedScripts: 0,
         lastUrl: null
     };
 
     window.addEventListener(EVENT_SET_ENRICHMENT, event => {
+        const wasEnabled = enrichmentEnabled;
         try {
             enrichmentEnabled = JSON.parse(event.detail || '{}').enabled === true;
         } catch {
             enrichmentEnabled = false;
         }
         if (!enrichmentEnabled) recentlyEmitted.clear();
+        else if (!wasEnabled) replayEmbedded({ profiles: true });
     });
 
     let headersCaptured = false;
@@ -649,6 +663,89 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
         if (snapshot || postSnapshot || (enrichmentEnabled && isGraphqlUrl(url))) tapPayload(url, data, via, snapshot, postSnapshot);
     }
 
+    // Chat is never read, as with its requests (PRIVATE_OPERATION).
+    const PRIVATE_PAGE = /^\/(?:messages|i\/chat)(?:\/|$)/;
+
+    /** Follow states this page was served with. They are older than any request it makes. */
+    function embeddedFollowingSnapshot() {
+        if (!embedded.viewer || !hasCurrentFollowingContext() || followingContext.viewer !== embedded.viewer) return null;
+        return { ...followingContext, kind: 'graphql', path: null, sequence: 0 };
+    }
+
+    /** Hand one embedded response to the readers that are on, as if X had requested it. */
+    function tapEmbedded(payload, { relations = false, profiles = false, following = false } = {}) {
+        try {
+            if (relations && postRelationContext) relayPostRelations(payload, { ...postRelationContext });
+        } catch (e) {
+            logError('embedded post relationship harvest', e);
+        }
+        try {
+            const snapshot = following ? embeddedFollowingSnapshot() : null;
+            if ((profiles && enrichmentEnabled) || snapshot) harvestProfiles(payload, snapshot);
+        } catch (e) {
+            logError('embedded profile harvest', e);
+        }
+    }
+
+    /** A reader that was just turned on also gets the responses this page came with. */
+    function replayEmbedded(readers) {
+        for (const payload of embedded.payloads) tapEmbedded(payload, readers);
+    }
+
+    function keepEmbeddedScript(script) {
+        const text = typeof script.textContent === 'string' ? script.textContent : '';
+        if (embedded.length + text.length > EMBEDDED_LIMITS.MAX_TOTAL_LENGTH) return;
+        const payloads = readEmbeddedPayloads(text);
+        if (!payloads.length) return;
+        embedded.length += text.length;
+        harvestStats.embeddedScripts++;
+        for (const payload of payloads.slice(0, EMBEDDED_LIMITS.MAX_PAYLOADS - embedded.payloads.length)) {
+            embedded.payloads.push(payload);
+            tapEmbedded(payload, { relations: true, profiles: true, following: true });
+        }
+    }
+
+    /**
+     * Read this page's inline scripts as the parser adds them, until it finishes. A
+     * script's text is complete once it has run, which removes X's data scripts, or once
+     * the whole page is parsed. Script files and chat pages are never read.
+     */
+    function watchEmbeddedData() {
+        if (typeof MutationObserver !== 'function' || typeof document.addEventListener !== 'function' ||
+            document.readyState !== 'loading' || PRIVATE_PAGE.test(location.pathname)) return;
+        const pending = new Set();
+        const handle = records => {
+            for (const record of records) {
+                for (const node of record.addedNodes) {
+                    if (node.nodeName === 'SCRIPT' && !node.src) pending.add(node);
+                }
+                for (const node of record.removedNodes) {
+                    if (pending.delete(node)) keepEmbeddedScript(node);
+                }
+            }
+        };
+        const observer = new MutationObserver(records => {
+            try {
+                handle(records);
+            } catch (e) {
+                logError('embedded data', e);
+            }
+        });
+        observer.observe(document, { childList: true, subtree: true });
+        document.addEventListener('DOMContentLoaded', () => {
+            const records = observer.takeRecords();
+            observer.disconnect();
+            try {
+                handle(records);
+                for (const node of pending) keepEmbeddedScript(node);
+            } catch (e) {
+                logError('embedded data', e);
+            }
+            pending.clear();
+        }, { once: true });
+    }
+    watchEmbeddedData();
+
     const originalResponseJson = Response.prototype.json;
     Response.prototype.json = function () {
         const promise = originalResponseJson.apply(this, arguments);
@@ -868,6 +965,7 @@ import { generateFallbackHeaders } from '../shared/x-api-headers.js';
             enabled: enrichmentEnabled,
             hooked: Response.prototype.json !== originalResponseJson,
             ...harvestStats,
+            embeddedPayloads: embedded.payloads.length,
             recentlyEmitted: recentlyEmitted.size
         }),
 
