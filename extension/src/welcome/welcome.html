@@ -71,7 +71,7 @@
             <section class="guide-step guide-step-wide" id="step-mode" data-step="mode" aria-labelledby="h-mode" hidden>
                 <div class="guide-copy">
                     <p class="guide-kicker">Default action</p>
-                    <h1 id="h-mode" tabindex="-1">Hide or highlight matching posts?</h1>
+                    <h1 id="h-mode" tabindex="-1">What should happen to matching posts?</h1>
                     <p class="guide-lead">Switch the default anytime in the popup. To choose a different action for one country, go to Blocking → Saved filters.</p>
                     <p class="guide-profile" data-profile-note hidden></p>
                 </div>
@@ -96,6 +96,16 @@
                             <span class="guide-row"><i></i><b></b></span>
                         </span>
                         <span class="guide-mode-text">Posts stay visible with a gold edge.</span>
+                    </label>
+                    <label class="guide-mode">
+                        <input type="radio" name="guide-mode" value="dim">
+                        <span class="guide-mode-head"><span class="guide-radio" aria-hidden="true"></span>Dim</span>
+                        <span class="guide-mode-text">Posts fade until you hover or focus them.</span>
+                    </label>
+                    <label class="guide-mode">
+                        <input type="radio" name="guide-mode" value="collapse">
+                        <span class="guide-mode-head"><span class="guide-radio" aria-hidden="true"></span>Collapse</span>
+                        <span class="guide-mode-text">Posts shrink to a Show post button.</span>
                     </label>
                 </fieldset>
             </section>

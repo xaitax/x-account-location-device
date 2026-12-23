@@ -199,6 +199,10 @@ export function createRelatedPostController({
             return false;
         }
         enabled = true;
+        if (article.dataset.xPostCollapse) {
+            clearPresentation(article, states.get(article));
+            return false;
+        }
         const current = identity(article);
         let state = states.get(article);
         if (!state || !sameIdentity(state, current)) {

@@ -20,10 +20,12 @@ import { extractDisplayName, extractUsernameFromUserCell, getAccountTypeTokens, 
 import { COMBINED_USER_SELECTOR, watchTimeline } from './timeline-mutations.js';
 import { XP_ROLE, keepBadgeRoom, markXWebRoles } from '../shared/x-layout.js';
 import { countDisplayNameDigits } from '../shared/account-counts.js';
+import { defaultBlockingMode } from '../shared/blocking-modes.js';
 
 import { LookupQueue, VisibilityQueue, lookupRetryAt } from './timeline-scheduler.js';
 import {
     applyBlockState, releaseQuoteCard, resetQuoteCards, revealQuote, tweetCells,
+    syncCollapsedPost, toggleCollapsedPost, resetCollapsedPosts,
     BLOCK_REASON_LABELS, filterStatisticsReporter, setFilterStatisticsReporter
 } from './post-presentation.js';
 
@@ -55,9 +57,9 @@ function isAuthorExempt(screenName, allowedUsers, settings, loggedInUser = getLo
 }
 
 /** Only the curated List feed overrides Hide; discovery, members and post pages do not. */
-function shouldHighlightMatches(settings, pathname = globalThis.location?.pathname, override = null) {
-    return (override ? override === 'highlight' : settings.highlightBlockedTweets === true) ||
-        (settings.highlightInLists === true && /^\/i\/lists\/[1-9]\d*\/?$/.test(pathname));
+function matchingPostMode(settings, pathname = globalThis.location?.pathname, override = null) {
+    if (settings.highlightInLists === true && /^\/i\/lists\/[1-9]\d*\/?$/.test(pathname)) return 'highlight';
+    return override || defaultBlockingMode(settings);
 }
 
 /** Assemble the same author verdict for first resolution and live filter updates. */
@@ -83,7 +85,7 @@ function resolveAuthorBlockState(element, screenName, info, filters, tweet, isUs
     return {
         isListBlocked: reasons.length > 0,
         isVpnHidden,
-        highlightMode: shouldHighlightMatches(settings, globalThis.location?.pathname, action),
+        mode: matchingPostMode(settings, globalThis.location?.pathname, action),
         isQuote,
         isExempt,
         neverHide: isUserCell,
@@ -336,12 +338,13 @@ function applyLanguageBlock(tweet, blockedLanguages, settings, allowedUsers) {
         blocksLanguage(getMainTweetLanguage(tweet), blockedLanguages);
 
     if (blocked) {
-        tweet.dataset.xLangBlock = shouldHighlightMatches(settings) || isFocalTweet(tweet) ||
+        tweet.dataset.xLangBlock = isFocalTweet(tweet) ||
             tweet.dataset.xRelatedBlock === 'shown'
-            ? 'highlight' : 'hide';
+            ? 'highlight' : matchingPostMode(settings);
     } else if (tweet.dataset.xLangBlock) {
         delete tweet.dataset.xLangBlock;
     }
+    syncCollapsedPost(tweet);
     tweetCells.sync(tweet);
     filterStatisticsReporter?.schedule(tweet);
 }
@@ -816,6 +819,7 @@ export function resetProcessedElements(filters, accountChanged = false) {
         delete el.dataset.xQuoteReason;
     });
     relatedPosts.reset({ preserveReveals: filters?.settings?.enabled !== false && filters?.settings?.hideRelatedPosts === true });
+    resetCollapsedPosts();
     resetQuoteCards();
 
     // Waiting rows skip the visibility queue, but their already-known filters
@@ -968,6 +972,7 @@ export function setupQuoteReveal() {
             if (latestFilterSnapshot) updateBlockedTweets(latestFilterSnapshot);
             return;
         }
+        if (toggleCollapsedPost(event)) return;
         revealQuote(event);
     };
 
@@ -1146,6 +1151,7 @@ export function cleanupObservers() {
     displayNameCounts = new WeakMap();
     postContexts = new WeakMap();
     relatedPosts.reset();
+    resetCollapsedPosts();
     tweetCells.reset();
     resetQuoteCards();
     latestFilterSnapshot = null;

@@ -1,9 +1,10 @@
 /**
- * X-Posed setup guide: badge, account card, select countries, hide or highlight, done.
+ * X-Posed setup guide: badge, account card, select countries and choose a filter action.
  * Every choice saves at once through the same profile client as Settings and the popup.
  */
 import browserAPI from '../shared/browser-api.js';
 import { MESSAGE_TYPES, featureVersion } from '../shared/constants.js';
+import { BLOCKING_MODES, blockingModePatch, defaultBlockingMode } from '../shared/blocking-modes.js';
 import { createProfileClient, resolveActiveProfileContext } from '../shared/profile-client.js';
 import { dialogIcon } from '../content/dialog-icons.js';
 import { glyph } from '../content/icons.js';
@@ -67,10 +68,10 @@ function setSaveState(state) {
 }
 
 function renderMode() {
-    const highlight = snapshot?.settings?.highlightBlockedTweets === true;
+    const mode = defaultBlockingMode(snapshot?.settings);
     for (const input of document.querySelectorAll('input[name="guide-mode"]')) {
         // While a save runs, keep the reader's choice checked and keep focus where it is.
-        if (!modePending) input.checked = snapshot ? (input.value === 'highlight') === highlight : false;
+        if (!modePending) input.checked = !!snapshot && input.value === mode;
         input.disabled = !snapshot;
         input.setAttribute('aria-disabled', String(!snapshot || modePending));
     }
@@ -81,18 +82,18 @@ function renderDone() {
     const selected = document.createElement('span');
     selected.textContent = selection.total ? countriesText(selection.total) : 'No countries selected yet';
     const mode = document.createElement('span');
-    mode.textContent = snapshot?.settings?.highlightBlockedTweets === true ? 'Default · Highlight' : 'Default · Hide';
+    mode.textContent = 'Default · ' + BLOCKING_MODES[defaultBlockingMode(snapshot?.settings)];
     chips.replaceChildren(selected, mode);
 }
 
-async function saveMode(highlight) {
-    if (!snapshot || modePending || (snapshot.settings?.highlightBlockedTweets === true) === highlight) return;
+async function saveMode(mode) {
+    if (!snapshot || modePending || defaultBlockingMode(snapshot.settings) === mode) return;
     modePending = true;
     renderMode();
     setSaveState('saving');
     let saved = false;
     try {
-        const response = await profileClient.send({ type: MESSAGE_TYPES.SET_SETTINGS, payload: { highlightBlockedTweets: highlight } });
+        const response = await profileClient.send({ type: MESSAGE_TYPES.SET_SETTINGS, payload: blockingModePatch(mode) });
         saved = response?.success === true;
         setSaveState(saved ? 'saved' : 'error');
     } catch {
@@ -101,8 +102,8 @@ async function saveMode(highlight) {
         modePending = false;
         // A choice made while the save ran wins once it has finished.
         const wanted = document.querySelector('input[name="guide-mode"]:checked')?.value;
-        if (saved && wanted && (wanted === 'highlight') !== (snapshot?.settings?.highlightBlockedTweets === true)) {
-            void saveMode(wanted === 'highlight');
+        if (saved && wanted && wanted !== defaultBlockingMode(snapshot?.settings)) {
+            void saveMode(wanted);
         } else {
             renderMode();
         }
@@ -209,7 +210,7 @@ function setupNavigation() {
     byId('guide-settings').addEventListener('click', () => { void browserAPI.runtime.openOptionsPage(); });
     byId('open-sample-card').addEventListener('click', () => cardSample?.openCard());
     for (const input of document.querySelectorAll('input[name="guide-mode"]')) {
-        input.addEventListener('change', () => { if (input.checked) void saveMode(input.value === 'highlight'); });
+        input.addEventListener('change', () => { if (input.checked) void saveMode(input.value); });
     }
 }
 

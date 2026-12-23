@@ -6,6 +6,7 @@
 import { CHOICES, filterTotal, parseRuleNumber } from '../src/content/filter-catalog.js';
 import { isInPostScope } from '../src/content/related-posts.js';
 import * as filterEngine from '../src/content/filter-engine.js';
+import { BLOCKING_MODES, defaultBlockingMode } from '../src/shared/blocking-modes.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -51,7 +52,7 @@ function nestedProductionDeclaration(path, name) {
 }
 
 const observerSource = productionDeclarations('../src/content/observer.js', [
-    'isAuthorExempt', 'shouldHighlightMatches', 'resolveAuthorBlockState',
+    'isAuthorExempt', 'matchingPostMode', 'resolveAuthorBlockState',
     'knownPostVerdict', 'relatedVerdict'
 ]) + '\n' + productionDeclarations('../src/content/post-presentation.js', ['applyBlockState']);
 const workerSource = productionDeclarations('../src/background/service-worker.js', [
@@ -90,13 +91,13 @@ function environment() {
         knownAuthorInfo: name => info.get(name?.toLowerCase()) || null,
         effectiveCountry: value => value?.location || null,
         extractDisplayName: element => element.name || 'Account Name',
-        ...filterEngine, isInPostScope,
+        ...filterEngine, isInPostScope, defaultBlockingMode,
         hasVerifiedBadge: element => element.verified === true, getAccountVerification,
         displayNameCounts: new WeakMap(),
         countDisplayNameDigits: value => (value.match(/\d/g) || []).length,
         CSS_CLASSES: { TWEET_BLOCKED: 'x-tweet-blocked' },
         isFocalTweet: value => value?.focal === true,
-        syncQuotePlaceholder: () => {}, releaseQuoteCard: () => {}, filterStatisticsReporter: null,
+        syncQuotePlaceholder: () => {}, syncCollapsedPost: () => {}, releaseQuoteCard: () => {}, filterStatisticsReporter: null,
         tweetCells: { sync() {} }
     });
     vm.runInContext(`${observerSource}\nObject.assign(globalThis, {observedAccountId, resolveAuthorBlockState, applyBlockState, knownPostVerdict});`, context);
@@ -166,7 +167,7 @@ function quickEnvironment({ info = { location: 'Belgium', meta: { restId: ACCOUN
     const context = vm.createContext({
         COUNTRIES: new Set(COUNTRY_LIST), MESSAGE_TYPES, REGION_NAMES, canonicalCountry, isRegion, observedAccountId, matchingBlockedRegions,
         formatCountryName, getDeviceCountry, getProfile, getLoggedInUsername: () => null, isFollowing: () => false,
-        document,
+        document, BLOCKING_MODES, defaultBlockingMode,
         dialogIcon: (name, size) => { const icon = new ControlElement('svg'); icon.dataset.icon = name; icon.dataset.size = String(size); return icon; }
     });
     vm.runInContext(`${quickSource}\nglobalThis.createQuickFilterControl = createQuickFilterControl;`, context);
@@ -573,7 +574,7 @@ await check('An explicit account filter hides a deliberately opened focal post i
     const element = node(), tweet = node({ focal: true });
     const result = apply(e, 'alice', f, { element, tweet });
     assert.deepEqual(Array.from(result.state.reasons), ['account']);
-    assert.equal(result.state.highlightMode, false);
+    assert.equal(result.state.mode, 'hide');
     assert.equal(result.verdict.hide, true);
     assert.equal(result.verdict.highlight, false);
     assert.equal(element.dataset.xBlock, 'hide');

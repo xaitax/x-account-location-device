@@ -4,6 +4,7 @@ import { createElement, describeTagRisk } from '../shared/utils.js';
 import { normalizeLinkRule, normalizeDomain, normalizeExactUrl, findBlockedDomain, DOMAIN_LIMITS } from '../shared/domain-utils.js';
 import { createSnapshotTracker } from '../shared/state-sync.js';
 import { createBlockingModeControl } from '../shared/blocking-mode-control.js';
+import { BLOCKING_MODES, defaultBlockingMode } from '../shared/blocking-modes.js';
 import { getIncludedRegionCountries } from '../shared/region-membership.js';
 import {
     SOURCES, COUNT_SOURCE, FILTERS, CHOICES, LOCATION_KINDS, ACCOUNT_RULES, CATALOGS,
@@ -271,8 +272,8 @@ function createBlockingSurface(config, container = null) {
             className: 'xp-g-select xp-g-country-action',
             'aria-label': 'Action for ' + label
         });
-        const fallback = settings.highlightBlockedTweets ? 'Highlight' : 'Hide';
-        for (const [value, text] of [['default', 'Default · ' + fallback], ['hide', 'Hide'], ['highlight', 'Highlight']]) {
+        const fallback = BLOCKING_MODES[defaultBlockingMode(settings)];
+        for (const [value, text] of [['default', 'Default · ' + fallback], ...Object.entries(BLOCKING_MODES)]) {
             const option = el('option', '', text);
             option.value = value;
             select.append(option);
@@ -409,7 +410,7 @@ function createBlockingSurface(config, container = null) {
     function renderChooser() {
         const container = el('div');
         const heading = el('div', 'xp-g-section-heading');
-        heading.append(el('h3', '', 'Add a filter'), el('p', '', 'Choose what to match. Use Hide or Highlight above to decide what happens.'));
+        heading.append(el('h3', '', 'Add a filter'), el('p', '', 'Choose what to match, then select what happens to matching posts.'));
         const grid = el('div', 'xp-g-source-grid');
         for (const source of CHOICES) {
             const choice = button('', () => navigate('add', source.key), 'xp-g-source');
@@ -453,7 +454,7 @@ function createBlockingSurface(config, container = null) {
         for (const value of sets[kind]) if (!catalog.some(item => item.value === value)) catalog.push({ value, label: sourceLabel(kind, value) });
         const shown = catalog.filter(item => (!view.selectedOnly || sets[kind].has(item.value)) && `${item.label} ${item.value}`.toLocaleLowerCase().includes(query));
         container.append(el('p', 'xp-g-help', kind === 'languages' ? 'Uses the language X detects for the post, not the author’s country. Unknown languages are not filtered.'
-            : kind === 'pcf' ? 'Uses X’s account labels and rendered grey verification badge, not words in a bio.' : 'Select a country to use the default action or choose Hide or Highlight. Your choice takes priority over region filters. Other filters still apply.'));
+            : kind === 'pcf' ? 'Uses X’s account labels and rendered grey verification badge, not words in a bio.' : 'Select a country to use the default action or choose its own action. Your choice takes priority over region filters. Other filters still apply.'));
         if (LOCATION_KINDS.has(kind)) container.append(...verifiedScopeNote());
         container.append(toolbar, el('p', 'xp-g-catalog-summary', `${sets[kind].size} selected · ${shown.length} shown`));
         const list = el('div', 'xp-g-list');
@@ -566,7 +567,7 @@ function createBlockingSurface(config, container = null) {
         field.append(label, input);
         const help = el('p', 'xp-g-help', kind === 'links' ? 'A bare domain matches the whole site and subdomains. A URL with a path stays an exact URL.'
             : kind === 'allowedUsers' ? 'These accounts bypass all filters. Your follows and blocks on X stay unchanged.'
-                : kind === 'accounts' ? 'Usually, add accounts directly from their hovercards—no need to type an ID. To add one here, paste its numeric User ID or permanent x.com/i/user/ link. Matches survive handle changes, follow Hide or Highlight and respect Always Show. Your follows and blocks on X stay unchanged.'
+                : kind === 'accounts' ? 'Add accounts from their hovercards or paste a numeric User ID or permanent x.com/i/user/ link here. Rules follow the selected action and respect Always Show.'
                     : kind === 'affiliations' ? 'Matches an organization name or handle observed by X-Posed. Some affiliation details appear after opening an account’s hovercard.'
                         : 'Matches text containing this value, case-insensitively. Emoji and punctuation are supported.');
         help.id = `${inputId}-help`;

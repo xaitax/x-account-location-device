@@ -1,6 +1,7 @@
 import { createSnapshotTracker } from './state-sync.js';
+import { BLOCKING_MODES, blockingModePatch, defaultBlockingMode } from './blocking-modes.js';
 
-/** The same native, two-choice filtering control in Settings and the on-page dialog. */
+/** The same native control in the popup, Settings and the on-page dialog. */
 export function createBlockingModeControl({ id, settings = {}, revision, onChange }) {
     const element = document.createElement('fieldset');
     element.className = 'xp-blocking-mode';
@@ -23,7 +24,7 @@ export function createBlockingModeControl({ id, settings = {}, revision, onChang
         const scope = committed.repliesOnly ? 'Replies only' : count ? 'Default' : 'Matching posts';
         legend.textContent = count ? scope + ' · ' + count + (count === 1 ? ' country override' : ' country overrides') : scope;
         for (const input of inputs) {
-            input.checked = (committed.highlightBlockedTweets === true) === (input.value === 'highlight');
+            input.checked = defaultBlockingMode(committed) === input.value;
         }
         element.disabled = pending;
     }
@@ -44,7 +45,7 @@ export function createBlockingModeControl({ id, settings = {}, revision, onChang
         update(next, revision);
     }
 
-    for (const [value, text] of [['hide', 'Hide'], ['highlight', 'Highlight']]) {
+    for (const [value, text] of Object.entries(BLOCKING_MODES)) {
         const label = document.createElement('label');
         const input = document.createElement('input');
         input.type = 'radio';
@@ -57,14 +58,13 @@ export function createBlockingModeControl({ id, settings = {}, revision, onChang
         inputs.push(input);
         input.addEventListener('change', async () => {
             if (!input.checked || pending) return;
-            const highlight = value === 'highlight';
             const startedGeneration = generation;
-            if (highlight === (committed.highlightBlockedTweets === true)) return;
+            if (value === defaultBlockingMode(committed)) return;
             pending = true;
             element.disabled = true;
             status.textContent = 'Saving…';
             try {
-                const response = await onChange({ highlightBlockedTweets: highlight });
+                const response = await onChange(blockingModePatch(value));
                 if (generation !== startedGeneration) return;
                 if (!response?.success) throw new Error('Save failed');
                 // A later broadcast wins over an older action acknowledgement.

@@ -46,7 +46,7 @@ X-Posed is a free, open-source browser extension. It brings the information from
 | Firefox, and Firefox-based browsers such as Zen and LibreWolf | [Firefox Add-ons](https://addons.mozilla.org/en-GB/firefox/addon/x-posed-account-location-devic/) | Firefox 140 or newer |
 | Firefox for Android | [Firefox Add-ons](https://addons.mozilla.org/en-GB/firefox/addon/x-posed-account-location-devic/) | Firefox for Android 142 or newer |
 
-Install it, reload X and browse while signed in. Badges appear as you scroll, in X’s classic design and in the new design X is rolling out, with nothing to switch. A short setup guide opens after installing: it explains the badge and the account card, blocks countries or whole regions with a tap, and lets you choose Hide or Highlight. Open it again anytime from **Setup guide** in the popup or **Settings → About**. To fine-tune your feed later, choose **Manage filters** in the extension popup.
+Install it, reload X and browse while signed in. Badges appear as you scroll, in X’s classic design and in the new design X is rolling out, with nothing to switch. A short setup guide opens after installing: it explains the badge and the account card, blocks countries or whole regions with a tap, and lets you choose how matching posts appear. Open it again anytime from **Setup guide** in the popup or **Settings → About**. To fine-tune your feed later, choose **Manage filters** in the extension popup.
 
 This README describes source version 5.2.0. Store updates roll out separately. To run your own build, see [Build from source](#build-from-source).
 
@@ -88,9 +88,14 @@ Hover, click or tap a badge to see what X's **About this account** page knows, w
 
 ## Filters
 
-Choose what to match, then **Hide** matching posts or **Highlight** them with an amber edge. Filters only change what you see. Nobody is blocked, muted or notified on X. Changes apply at once, including to posts already on the page.
+Choose what to match and how matching posts appear. Filters only change what you see. Nobody is blocked, muted or notified on X. Changes apply at once, including to posts already on the page.
 
-Open the editor from **Manage filters** in the popup, **Settings → Blocking**, or the **Blocking** link X-Posed can add to X's sidebar. Switch the profile’s default between Hide and Highlight right in the popup.
+- **Hide** removes matching posts from view.
+- **Highlight** marks matching posts with an amber edge.
+- **Dim** reduces their opacity and restores full opacity on hover or keyboard focus.
+- **Collapse** keeps a dimmed author header and one line of text. The chevron opens the full post and closes it again.
+
+Open the editor from **Manage filters** in the popup, **Settings → Blocking**, or the **Blocking** link X-Posed can add to X's sidebar. Set your profile’s default action in the popup.
 
 ### Filter only replies
 
@@ -106,7 +111,7 @@ Each X account remembers its choice, and any account can use any saved profile. 
 
 This is where most people start. Pick any of 250+ countries and territories, or one of the 16 regions X reports, such as South Asia or Africa. A region filter matches X's label, and you decide whether it also covers all, some or none of the countries inside it.
 
-Select a country in **Add filter → Countries** or find it in **Saved filters**. Choose **Default**, **Hide** or **Highlight** for that country. For example, you can hide posts from Japan and highlight posts from France. Changing the profile default later affects only countries set to **Default**.
+Select a country in **Add filter → Countries** or find it in **Saved filters**. Choose **Default**, **Hide**, **Highlight**, **Dim**, or **Collapse** for that country. Changing the profile default later affects only countries set to **Default**.
 
 Turn on **Use device country** to go by the app store an account connects through, not only the location it shows. X's location warnings can count as a match too.
 
@@ -155,7 +160,7 @@ A match on any applicable rule is enough.
 - **Location filters can skip unverified accounts.** Enable **Behavior → Limit location filters to verified accounts** so country and region filters match only accounts with a blue, gold or grey checkmark. Your other filters still apply to every account.
 - **Always Show takes priority.** Exempt accounts from its tab or their account card. Your own recognized account is exempt too. New installs include `@xaitax` in Always Show; removing it is respected.
 - **Accounts you follow can be exempt too.** Enable **Always Show → Always show accounts I follow**, off by default. It applies as X loads follow status; already-loaded accounts may need a refresh or further browsing. Confirmed followed accounts bypass filters, while unknown status uses normal filtering. No extra requests are made, and **Use profile details** can remain off. Follow status stays in page-session memory, is cleared when the signed-in account changes, and is never uploaded or backed up. Only the preference is included in backups. Quoted authors are checked independently.
-- **Quotes keep their own rules by default.** A matching quoted account can collapse independently, with a **Show quoted post** control and the matching reasons. Language and location-warning filters apply to the enclosing post, not independently to its quoted author.
+- **Quotes keep their own rules by default.** In **Hide**, a matching quote shows a reveal control and its matching reasons. In **Collapse**, a matching quote uses the same one-line preview and reversible chevron as other posts. Language and location-warning filters apply to the enclosing post, not independently to its quoted author.
 - **Hide related posts, optionally.** Enable **Behavior → Hide replies and quotes of filtered posts** to collapse whole replies and quotes, even when their source is only highlighted. Each gets a reason and **Show post** control. This uses relationships X already loads, without extra requests. Unknown sources keep normal filtering, and existing exceptions still apply. Authors are not added to your filters.
 - **Opened posts are usually kept visible.** With replies-only mode off, broad filters highlight a post you open directly. An explicit account filter can still hide it in Hide mode. Posts you reveal stay readable. Matching accounts in people lists can be highlighted and always stay visible.
 - **Missing information is not guessed.** Language filtering uses X's displayed-text language marker; auto-translation can make the original language unavailable. Unknown languages are not filtered, and government status requires the account's own grey checkmark.
@@ -164,7 +169,7 @@ A match on any applicable rule is enough.
 
 **Account rules.** Under **Add filter → Accounts**, every rule has its own switch, and any number can be on at once. **Account age** matches accounts that joined X within the days you choose: 7, 30, 90 or 365, or any number up to 7,300. **Default profile picture** matches accounts that still use X's default picture. Following and Total posts use counts X already loads, with presets and custom minimums; **5,000 or more** includes exactly 5,000, and unknown counts do not match. Following means accounts followed, not followers. **Handle digits** counts all digits in the actual `@handle` (suggested minimum 5, adjustable from 1 to 15): `@alex1990` has four digits, `@a1b2c3d4e5` has five. **Display-name digits** is a separate rule (suggested 5, adjustable from 1 to 50) that counts decimal digits, including styled and non-Latin digits. Digits in a name and handle are never added together. Turning off **Behavior → Use profile details** leaves the two activity rules saved but inactive; the other rules keep working. Accounts whose details aren't known yet are never filtered.
 
-**Location warnings and keyboard shortcut.** Enable **Behavior → Filter accounts with location warnings** to include them in Hide/Highlight. A warning indicates uncertainty, not confirmed VPN use. You can assign **Switch matching posts between Hide and Highlight** in your browser's extension-shortcut settings; no shortcut is assigned by default.
+**Location warnings and keyboard shortcut.** Enable **Behavior → Filter accounts with location warnings** to apply your filtering action to them. A warning indicates uncertainty, not confirmed VPN use. You can assign **Switch matching posts between Hide and Highlight** in your browser's extension-shortcut settings; no shortcut is assigned by default.
 
 </details>
 

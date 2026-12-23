@@ -295,7 +295,8 @@ export const DEFAULT_SETTINGS = {
     // (STORAGE_KEYS.CLOUD_CACHE_ENABLED) because the background reads it before settings
     // load. A `cloudCacheEnabled: false` used to sit here, read by nothing, riding along
     // in every settings export saying "false" even for users who had the cache on.
-    highlightBlockedTweets: false,  // If true, highlight instead of hide blocked tweets
+    highlightBlockedTweets: false,  // Legacy Hide / Highlight preference.
+    alternateBlockingMode: '',     // Dim or Collapse; empty preserves the legacy preference.
     highlightInLists: false  // Use Highlight in curated List feeds without changing the general preference (issue #15).
 };
 
