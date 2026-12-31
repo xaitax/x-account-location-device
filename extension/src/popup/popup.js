@@ -4,6 +4,7 @@
  * use the same revisioned settings API as the full settings page; optional status
  * requests never block interaction.
  */
+import { message, localizePage } from '../shared/i18n.js';
 import browserAPI from '../shared/browser-api.js';
 import { MESSAGE_TYPES, VERSION, TIMING, STORAGE_KEYS } from '../shared/constants.js';
 import { createSnapshotTracker } from '../shared/state-sync.js';
@@ -46,6 +47,7 @@ const profileClient = createProfileClient({
 });
 
 function initialize() {
+    localizePage();
     for (const slot of document.querySelectorAll('[data-popup-icon]')) {
         slot.replaceChildren(dialogIcon(slot.dataset.popupIcon, 18));
     }
@@ -93,17 +95,17 @@ function renderSettings() {
     power.disabled = !settingsLoaded || savingEnabled;
     const state = settingsLoaded ? (enabled ? 'on' : 'off') : (settingsFailed ? 'error' : 'loading');
     byId('filters-card').dataset.state = state;
-    byId('power').title = settingsLoaded ? (enabled ? 'Pause X-Posed' : 'Turn X-Posed back on') : '';
+    byId('power').title = settingsLoaded ? (enabled ? message('pause') : message('resume')) : '';
     // The card explains only what needs attention: a pause or settings that did not load.
     byId('state-note').hidden = state === 'on' || state === 'loading';
     byId('extension-status').textContent = {
-        on: 'X-Posed is on', off: 'X-Posed is paused', error: 'Settings unavailable', loading: 'Loading settings'
+        on: message('enabled'), off: message('paused'), error: message('failed'), loading: message('loading')
     }[state];
     byId('extension-status-description').textContent = {
-        on: 'Your saved preferences apply on X.',
-        off: 'Nothing shows on X until you turn it back on. Your filters stay saved.',
-        error: 'Try again to load your saved preferences.',
-        loading: 'Checking your saved preferences.'
+        on: message('activeNote'),
+        off: message('pausedNote'),
+        error: message('retryNote'),
+        loading: message('checking')
     }[state];
     byId('btn-retry-settings').hidden = !settingsFailed;
     renderRateLimit();
@@ -115,7 +117,7 @@ function renderFilterSummary(state = profileClient.state) {
     if (closed) return;
     byId('profile-picker-host').hidden = !(state?.profiles?.length > 1);
     const count = state?.snapshot ? savedFilterCount(state.snapshot) : null;
-    byId('saved-count').textContent = count === null ? '' : (count ? `${count.toLocaleString()} saved` : 'None yet');
+    byId('saved-count').textContent = count === null ? '' : (count ? message('saved', count.toLocaleString()) : message('none'));
 }
 
 async function loadFilterStatistics() {
@@ -134,14 +136,14 @@ function renderCaught(statistics) {
     const { top, more } = rankedPlaces(total ? statistics.countryCounts : null);
     const locations = top.length + more;
     byId('caught-number').textContent = total === null ? '–' : total.toLocaleString();
-    byId('caught-label').textContent = total === 1 ? 'post caught' : 'posts caught';
-    byId('caught-since').textContent = total === null ? 'Statistics are unavailable right now.'
-        : total === 0 ? 'Posts your filters catch on X are counted here.'
-            : [locations ? `from ${locations.toLocaleString()} location${locations === 1 ? '' : 's'}` : '', sinceLabel(statistics.since)]
+    byId('caught-label').textContent = total === 1 ? message('caughtOne') : message('caught');
+    byId('caught-since').textContent = total === null ? message('statsError')
+        : total === 0 ? message('statsEmpty')
+            : [locations ? message(locations === 1 ? 'oneLocation' : 'locations', locations.toLocaleString()) : '', sinceLabel(statistics.since, Date.now(), undefined, date => message('since', date))]
                 .filter(Boolean).join(' ');
     const items = top.map(place => {
         const item = document.createElement('li');
-        item.title = `${place.label}: ${place.count.toLocaleString()} post${place.count === 1 ? '' : 's'}`;
+        item.title = message(place.count === 1 ? 'onePost' : 'posts', place.label, place.count.toLocaleString());
         const flag = flagImageUrl(place.key);
         let marker;
         if (flag) {
@@ -220,7 +222,7 @@ async function loadSettings() {
     } catch {
         if (closed || request !== settingsRequest) return;
         settingsFailed = !settingsLoaded;
-        if (settingsLoaded) setStatus('Could not refresh settings. Please try again.', true);
+        if (settingsLoaded) setStatus(message('refreshError'), true);
     } finally {
         if (!closed && request === settingsRequest) {
             retry.disabled = false;
@@ -248,7 +250,7 @@ async function saveEnabled(value) {
         acceptSettings(response.data, response.revision);
     } catch {
         if (generation !== profileClient.state.generation) return;
-        setStatus('Could not save this change. Your previous setting is unchanged.', true);
+        setStatus(message('saveError'), true);
     } finally {
         savingEnabled = false;
         renderSettings();
@@ -296,9 +298,9 @@ function renderCache(total, community) {
     if (closed) return;
     const summary = byId('cache-summary');
     summary.dataset.mode = community ? 'community' : 'local';
-    summary.setAttribute('aria-label', community ? 'Community cache' : 'Local cache');
-    byId('stat-community').textContent = validCount(total) ? total.toLocaleString() : 'Unavailable';
-    byId('hero-sub').textContent = community ? 'accounts shared in the community cache' : 'accounts cached on this device';
+    summary.setAttribute('aria-label', community ? message('community') : message('local'));
+    byId('stat-community').textContent = validCount(total) ? total.toLocaleString() : message('unavailable');
+    byId('hero-sub').textContent = community ? message('sharedCount') : message('localCount');
     summary.querySelector('.cache-art-globe').replaceChildren(dialogIcon(community ? 'globe' : 'database', 18));
 }
 
@@ -364,8 +366,8 @@ function renderRateLimit() {
     if (indicator.hidden) return;
     if (!rateStatus.isRateLimited) {
         indicator.dataset.state = 'ok';
-        byId('api-status-text').textContent = 'API OK';
-        indicator.title = 'No rate limits active. Lookups are working.';
+        byId('api-status-text').textContent = message('apiOk');
+        indicator.title = message('okNote');
         return;
     }
     const reset = new Date(rateStatus.resetTime).getTime();
@@ -373,10 +375,10 @@ function renderRateLimit() {
         : (Number.isFinite(reset) ? reset - Date.now() : 0);
     const minutes = Math.ceil(remaining / 60000);
     indicator.dataset.state = 'limited';
-    byId('api-status-text').textContent = minutes > 0 ? `API limited · ${minutes} min` : 'API limited';
+    byId('api-status-text').textContent = minutes > 0 ? message('minutes', String(minutes)) : message('limited');
     indicator.title = minutes > 0
-        ? `X is limiting lookups. They resume in about ${minutes} minute${minutes === 1 ? '' : 's'}.`
-        : 'X is limiting lookups. Waiting for X to allow requests again.';
+        ? message(minutes === 1 ? 'oneMinute' : 'resumeMinutes', String(minutes))
+        : message('waiting');
 }
 
 /** Which X design the active tab runs, so screenshots and reports can say so. */
@@ -385,8 +387,8 @@ async function loadTabDesign() {
     if (closed || !design) return;
     const chip = byId('x-design');
     const isNew = design === X_DESIGN.NEW;
-    chip.textContent = isNew ? 'New X design' : 'Classic X design';
-    chip.title = `This tab shows X’s ${isNew ? 'new' : 'classic'} design. X-Posed works with both.`;
+    chip.textContent = isNew ? message('newDesign') : message('oldDesign');
+    chip.title = message(isNew ? 'newNote' : 'oldNote');
     chip.hidden = false;
 }
 
@@ -398,7 +400,7 @@ async function openGuide(event) {
         // Firefox mobile leaves the toolbar surface open after the new tab appears.
         try { window.close(); } catch { /* Some hosts do not allow self-close. */ }
     } catch {
-        setStatus('Could not open the setup guide. Please try again.', true);
+        setStatus(message('guideError'), true);
     }
 }
 
@@ -415,7 +417,7 @@ async function openSettings(blocking = false) {
         // Firefox mobile leaves the toolbar surface open after the new tab appears.
         try { window.close(); } catch { /* Some hosts do not allow self-close. */ }
     } catch {
-        setStatus('Could not open settings. Please try again.', true);
+        setStatus(message('settingsError'), true);
     } finally {
         if (!closed) button.disabled = false;
     }

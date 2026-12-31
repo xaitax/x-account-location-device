@@ -26,7 +26,7 @@
                 </div>
             </div>
             <div class="header-actions">
-                <button class="icon-button" id="btn-options" type="button" aria-label="Open settings" title="Settings">
+                <button class="icon-button" id="btn-options" type="button" data-i18n-aria-label="openSettings" aria-label="Open settings" data-i18n-title="settings" title="Settings">
                     <span class="popup-icon" data-popup-icon="settings" aria-hidden="true"></span>
                 </button>
                 <span class="toggle" id="power">
@@ -39,46 +39,46 @@
         <main>
             <section class="filters-card" id="filters-card" data-state="loading" aria-labelledby="filters-title">
                 <div class="card-head">
-                    <h2 id="filters-title">Your filters</h2>
+                    <h2 id="filters-title" data-i18n-text="filters">Your filters</h2>
                     <div class="profile-host" id="profile-picker-host" hidden></div>
                 </div>
 
                 <div class="state-note" id="state-note" hidden>
                     <span class="state-note-icon popup-icon" data-popup-icon="power" aria-hidden="true"></span>
                     <div>
-                        <p class="state-note-title" id="extension-status">Loading settings</p>
+                        <p class="state-note-title" id="extension-status" data-i18n-text="loading">Loading settings</p>
                         <p class="state-note-text" id="extension-status-description"></p>
-                        <button class="retry-button" id="btn-retry-settings" type="button" hidden>Try again</button>
+                        <button class="retry-button" id="btn-retry-settings" type="button" hidden data-i18n-text="retry">Try again</button>
                     </div>
                 </div>
 
                 <div class="caught" id="caught">
                     <p class="caught-total">
                         <span class="caught-number" id="caught-number">–</span>
-                        <span class="caught-label" id="caught-label">posts caught</span>
+                        <span class="caught-label" id="caught-label" data-i18n-text="caught">posts caught</span>
                     </p>
                     <p class="caught-since" id="caught-since"></p>
-                    <ol class="caught-places" id="caught-places" aria-label="Where most caught posts came from" hidden></ol>
+                    <ol class="caught-places" id="caught-places" data-i18n-aria-label="places" aria-label="Where most caught posts came from" hidden></ol>
                 </div>
 
                 <div class="blocking-mode-host" id="blocking-mode-host"></div>
 
                 <button class="manage-button" id="btn-blocking" type="button">
                     <span class="manage-icon popup-icon" data-popup-icon="shield" aria-hidden="true"></span>
-                    <span class="manage-label">Manage filters</span>
+                    <span class="manage-label" data-i18n-text="manage">Manage filters</span>
                     <span class="manage-count" id="saved-count"></span>
                     <span class="manage-chevron popup-icon" data-popup-icon="chevronRight" aria-hidden="true"></span>
                 </button>
             </section>
 
-            <section class="community" id="cache-summary" data-mode="loading" aria-label="Account cache">
+            <section class="community" id="cache-summary" data-mode="loading" data-i18n-aria-label="cache" aria-label="Account cache">
                 <span class="cache-art" aria-hidden="true">
                     <span class="cache-art-orbit"></span>
                     <span class="cache-art-globe" data-popup-icon="globe"></span>
                 </span>
                 <p class="community-copy">
                     <span class="cache-number" id="stat-community">…</span>
-                    <span class="cache-caption" id="hero-sub">Loading cached account count.</span>
+                    <span class="cache-caption" id="hero-sub" data-i18n-text="loadingCache">Loading cached account count.</span>
                 </p>
             </section>
 
@@ -86,14 +86,14 @@
         </main>
 
         <footer class="popup-footer">
-            <nav aria-label="Project information">
-                <a href="../welcome/welcome.html" target="_blank" rel="noopener" id="link-guide">Setup guide</a>
+            <nav data-i18n-aria-label="project" aria-label="Project information">
+                <a href="../welcome/welcome.html" target="_blank" rel="noopener" id="link-guide" data-i18n-text="guide">Setup guide</a>
                 <a href="https://github.com/xaitax/x-account-location-device" target="_blank" rel="noopener">GitHub</a>
-                <a href="https://github.com/xaitax/x-account-location-device/blob/main/PRIVACY.md" id="link-privacy" target="_blank" rel="noopener">Privacy</a>
+                <a href="https://github.com/xaitax/x-account-location-device/blob/main/PRIVACY.md" id="link-privacy" target="_blank" rel="noopener" data-i18n-text="privacy">Privacy</a>
             </nav>
-            <a class="support-link" href="https://ko-fi.com/M4M61EP5XL" target="_blank" rel="noopener" aria-label="Support X-Posed on Ko-fi">
+            <a class="support-link" href="https://ko-fi.com/M4M61EP5XL" target="_blank" rel="noopener" data-i18n-aria-label="supportLink" aria-label="Support X-Posed on Ko-fi">
                 <span class="popup-icon" data-popup-icon="coffee" aria-hidden="true"></span>
-                Support
+                <span data-i18n-text="support">Support</span>
             </a>
         </footer>
     </div>

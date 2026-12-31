@@ -1,4 +1,5 @@
 /** Popup Hide/Highlight switch: wiring of the shared control. No browser or network. */
+import { message } from './locale-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import process from 'node:process';
@@ -145,7 +146,7 @@ function popupElements() {
 await check('The popup shows the saved filter count, and the profile picker only once there is a second profile', async () => {
     const { savedFilterCount } = await import('../src/shared/filter-summary.js');
     const { elements, byId } = popupElements();
-    const sandbox = { byId, closed: false, savedFilterCount, profileClient: { state: null } };
+    const sandbox = { message, byId, closed: false, savedFilterCount, profileClient: { state: null } };
     vm.runInContext(productionFunctions('../src/popup/popup.js', ['renderFilterSummary']), vm.createContext(sandbox));
     sandbox.renderFilterSummary({ profiles: [{ id: 'default' }], snapshot: { filters: { blockedCountries: ['india'] }, settings: { defaultAvatar: 1 } } });
     assert.equal(elements['profile-picker-host'].hidden, true, 'One profile: nothing to pick');
@@ -160,7 +161,7 @@ await check('The popup shows the saved filter count, and the profile picker only
 await check('The popup reports caught posts with the locations they came from most, and says so when statistics are empty or unavailable', async () => {
     const { rankedPlaces, sinceLabel } = await import('../src/shared/filter-summary.js');
     const { elements, byId, document } = popupElements();
-    const sandbox = { byId, document, closed: false, rankedPlaces, sinceLabel,
+    const sandbox = { message, byId, document, closed: false, rankedPlaces, sinceLabel,
         flagImageUrl: key => (key === 'south asia' ? null : `flag:${key}`), dialogIcon: name => ({ icon: name, children: [] }) };
     vm.runInContext(productionFunctions('../src/popup/popup.js', ['renderCaught']), vm.createContext(sandbox));
     const text = () => [elements['caught-number'].textContent, elements['caught-label'].textContent, elements['caught-since'].textContent];

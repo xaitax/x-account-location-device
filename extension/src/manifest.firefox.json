@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "X-Posed: Account Location & Country Filter",
+  "default_locale": "en",
+  "name": "__MSG_extensionName__",
   "version": "5.2.0",
-  "description": "See where X (Twitter) accounts are based with country flags. Block countries, regions and new accounts from your feed.",
+  "description": "__MSG_extensionDescription__",
   
   "icons": {
     "16": "icons/icon16.png",
@@ -94,7 +95,7 @@
 
   "commands": {
     "toggle-blocking-mode": {
-      "description": "Switch matching posts between Hide and Highlight"
+      "description": "__MSG_toggleMode__"
     }
   },
 

@@ -1,0 +1,176 @@
+{
+  "extensionName": {
+    "message": "X-Posed：アカウントの所在地と国別フィルター"
+  },
+  "extensionDescription": {
+    "message": "X（Twitter）のアカウントの所在地を国旗で表示。国や地域、新規アカウントに応じてフィードの投稿を非表示にできます。"
+  },
+  "toggleMode": {
+    "message": "条件に一致する投稿の表示を非表示と強調表示で切り替える"
+  },
+  "language": {
+    "message": "ja"
+  },
+  "openSettings": {
+    "message": "設定を開く"
+  },
+  "settings": {
+    "message": "設定"
+  },
+  "filters": {
+    "message": "フィルター"
+  },
+  "loading": {
+    "message": "設定を読み込み中"
+  },
+  "retry": {
+    "message": "再試行"
+  },
+  "caught": {
+    "message": "件の投稿が一致"
+  },
+  "places": {
+    "message": "一致した投稿が多い地域"
+  },
+  "manage": {
+    "message": "フィルターを管理"
+  },
+  "cache": {
+    "message": "アカウントのキャッシュ"
+  },
+  "loadingCache": {
+    "message": "キャッシュ件数を読み込み中"
+  },
+  "project": {
+    "message": "プロジェクト情報"
+  },
+  "guide": {
+    "message": "使い方"
+  },
+  "privacy": {
+    "message": "プライバシー"
+  },
+  "supportLink": {
+    "message": "Ko-fi で X-Posed を支援"
+  },
+  "support": {
+    "message": "支援"
+  },
+  "pause": {
+    "message": "X-Posed を一時停止"
+  },
+  "resume": {
+    "message": "X-Posed を再開"
+  },
+  "enabled": {
+    "message": "X-Posed は有効です"
+  },
+  "paused": {
+    "message": "X-Posed は一時停止中です"
+  },
+  "failed": {
+    "message": "設定を取得できません"
+  },
+  "activeNote": {
+    "message": "保存した設定を X に適用しています。"
+  },
+  "pausedNote": {
+    "message": "再開するまで X 上の表示を停止します。フィルターは保持されます。"
+  },
+  "retryNote": {
+    "message": "保存した設定をもう一度読み込んでください。"
+  },
+  "checking": {
+    "message": "保存した設定を確認中です。"
+  },
+  "none": {
+    "message": "未登録"
+  },
+  "caughtOne": {
+    "message": "件の投稿が一致"
+  },
+  "statsError": {
+    "message": "現在、統計を取得できません。"
+  },
+  "statsEmpty": {
+    "message": "フィルターに一致した X の投稿数を表示します。"
+  },
+  "refreshError": {
+    "message": "設定を更新できませんでした。もう一度お試しください。"
+  },
+  "saveError": {
+    "message": "変更を保存できませんでした。以前の設定を維持しています。"
+  },
+  "community": {
+    "message": "共有キャッシュ"
+  },
+  "local": {
+    "message": "端末のキャッシュ"
+  },
+  "unavailable": {
+    "message": "取得不可"
+  },
+  "sharedCount": {
+    "message": "件のアカウントを共有キャッシュに保存"
+  },
+  "localCount": {
+    "message": "件のアカウントをこの端末に保存"
+  },
+  "apiOk": {
+    "message": "API 正常"
+  },
+  "okNote": {
+    "message": "現在、照会回数の制限はありません。"
+  },
+  "limited": {
+    "message": "API 制限中"
+  },
+  "waiting": {
+    "message": "X が照会を制限しています。解除を待っています。"
+  },
+  "newDesign": {
+    "message": "X の新デザイン"
+  },
+  "oldDesign": {
+    "message": "X の旧デザイン"
+  },
+  "guideError": {
+    "message": "ガイドを開けませんでした。もう一度お試しください。"
+  },
+  "settingsError": {
+    "message": "設定を開けませんでした。もう一度お試しください。"
+  },
+  "saved": {
+    "message": "$1 件登録済み"
+  },
+  "minutes": {
+    "message": "API 制限中 · $1 分"
+  },
+  "oneLocation": {
+    "message": "$1 地域から"
+  },
+  "locations": {
+    "message": "$1 地域から"
+  },
+  "onePost": {
+    "message": "$1：$2 件"
+  },
+  "posts": {
+    "message": "$1：$2 件"
+  },
+  "oneMinute": {
+    "message": "X が照会を制限しています。約 $1 分後に再開します。"
+  },
+  "resumeMinutes": {
+    "message": "X が照会を制限しています。約 $1 分後に再開します。"
+  },
+  "newNote": {
+    "message": "このタブでは X の新デザインを使用中です。新旧どちらにも対応しています。"
+  },
+  "oldNote": {
+    "message": "このタブでは X の旧デザインを使用中です。新旧どちらにも対応しています。"
+  },
+  "since": {
+    "message": "$1 以降"
+  }
+}
