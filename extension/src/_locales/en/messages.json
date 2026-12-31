@@ -1,0 +1,176 @@
+{
+  "extensionName": {
+    "message": "X-Posed: Account Location & Country Filter"
+  },
+  "extensionDescription": {
+    "message": "See where X (Twitter) accounts are based with country flags. Block countries, regions and new accounts from your feed."
+  },
+  "toggleMode": {
+    "message": "Switch matching posts between Hide and Highlight"
+  },
+  "language": {
+    "message": "en"
+  },
+  "openSettings": {
+    "message": "Open settings"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "filters": {
+    "message": "Your filters"
+  },
+  "loading": {
+    "message": "Loading settings"
+  },
+  "retry": {
+    "message": "Try again"
+  },
+  "caught": {
+    "message": "posts caught"
+  },
+  "places": {
+    "message": "Where most caught posts came from"
+  },
+  "manage": {
+    "message": "Manage filters"
+  },
+  "cache": {
+    "message": "Account cache"
+  },
+  "loadingCache": {
+    "message": "Loading cached account count."
+  },
+  "project": {
+    "message": "Project information"
+  },
+  "guide": {
+    "message": "Setup guide"
+  },
+  "privacy": {
+    "message": "Privacy"
+  },
+  "supportLink": {
+    "message": "Support X-Posed on Ko-fi"
+  },
+  "support": {
+    "message": "Support"
+  },
+  "pause": {
+    "message": "Pause X-Posed"
+  },
+  "resume": {
+    "message": "Turn X-Posed back on"
+  },
+  "enabled": {
+    "message": "X-Posed is on"
+  },
+  "paused": {
+    "message": "X-Posed is paused"
+  },
+  "failed": {
+    "message": "Settings unavailable"
+  },
+  "activeNote": {
+    "message": "Your saved preferences apply on X."
+  },
+  "pausedNote": {
+    "message": "Nothing shows on X until you turn it back on. Your filters stay saved."
+  },
+  "retryNote": {
+    "message": "Try again to load your saved preferences."
+  },
+  "checking": {
+    "message": "Checking your saved preferences."
+  },
+  "none": {
+    "message": "None yet"
+  },
+  "caughtOne": {
+    "message": "post caught"
+  },
+  "statsError": {
+    "message": "Statistics are unavailable right now."
+  },
+  "statsEmpty": {
+    "message": "Posts your filters catch on X are counted here."
+  },
+  "refreshError": {
+    "message": "Could not refresh settings. Please try again."
+  },
+  "saveError": {
+    "message": "Could not save this change. Your previous setting is unchanged."
+  },
+  "community": {
+    "message": "Community cache"
+  },
+  "local": {
+    "message": "Local cache"
+  },
+  "unavailable": {
+    "message": "Unavailable"
+  },
+  "sharedCount": {
+    "message": "accounts shared in the community cache"
+  },
+  "localCount": {
+    "message": "accounts cached on this device"
+  },
+  "apiOk": {
+    "message": "API OK"
+  },
+  "okNote": {
+    "message": "No rate limits active. Lookups are working."
+  },
+  "limited": {
+    "message": "API limited"
+  },
+  "waiting": {
+    "message": "X is limiting lookups. Waiting for X to allow requests again."
+  },
+  "newDesign": {
+    "message": "New X design"
+  },
+  "oldDesign": {
+    "message": "Classic X design"
+  },
+  "guideError": {
+    "message": "Could not open the setup guide. Please try again."
+  },
+  "settingsError": {
+    "message": "Could not open settings. Please try again."
+  },
+  "saved": {
+    "message": "$1 saved"
+  },
+  "minutes": {
+    "message": "API limited · $1 min"
+  },
+  "oneLocation": {
+    "message": "from $1 location"
+  },
+  "locations": {
+    "message": "from $1 locations"
+  },
+  "onePost": {
+    "message": "$1: $2 post"
+  },
+  "posts": {
+    "message": "$1: $2 posts"
+  },
+  "oneMinute": {
+    "message": "X is limiting lookups. They resume in about $1 minute."
+  },
+  "resumeMinutes": {
+    "message": "X is limiting lookups. They resume in about $1 minutes."
+  },
+  "newNote": {
+    "message": "This tab shows X’s new design. X-Posed works with both."
+  },
+  "oldNote": {
+    "message": "This tab shows X’s classic design. X-Posed works with both."
+  },
+  "since": {
+    "message": "since $1"
+  }
+}

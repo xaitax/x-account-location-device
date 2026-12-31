@@ -57,10 +57,14 @@ for (const browser of browsers) {
     for (const asset of staticAssets) {
         assert.ok(read(asset).equals(read(`${prefix}${asset}`)), `${browser}: stale ${asset}`);
     }
+    const locales = fs.readdirSync(path.join(root, 'src/_locales')).map(name => `_locales/${name}/messages.json`);
+    for (const asset of locales) {
+        assert.ok(read('src/' + asset).equals(read(prefix + asset)), `${browser}: stale ${asset}`);
+    }
     const allowed = new Set(['manifest.json', ...scripts,
         ...fs.readdirSync(path.join(root, 'src/styles')).filter(name => name.endsWith('.css')).map(name => `styles/${name}`),
         'popup/popup.html', 'popup/popup.css', 'options/options.html', 'options/options.css',
-        'welcome/welcome.html', 'welcome/welcome.css', ...staticAssets]);
+        'welcome/welcome.html', 'welcome/welcome.css', ...staticAssets, ...locales]);
     for (const asset of allowed) {
         assert.ok(fs.existsSync(path.join(root, prefix, asset)), `${browser}: missing ${asset}`);
     }

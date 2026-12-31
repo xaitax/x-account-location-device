@@ -57,6 +57,7 @@ const plugins = [
 // Copy static assets with manifest version injection
 const copyPlugin = copy({
     targets: [
+        { src: 'src/_locales', dest: outputDir },
         // Manifest (browser-specific) - transform to inject version from package.json
         {
             src: manifestFile,

@@ -3,6 +3,7 @@
  * popup and pause every tab of that account, without affecting other accounts.
  * Runs the real worker and production functions in sandboxes; no network or browser.
  */
+import { message } from './locale-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import process from 'node:process';
@@ -293,7 +294,7 @@ await check('The popup asks for the rate limit of the X account it was opened on
 const popupRender = productionFunctions('../src/popup/popup.js', ['renderRateLimit']);
 function indicator({ status, settings = { enabled: true }, settingsLoaded = true }) {
     const elements = { 'api-status': { hidden: true, dataset: {}, title: '' }, 'api-status-text': { textContent: '' } };
-    const sandbox = { byId: id => elements[id], Date, Math, Number };
+    const sandbox = { message, byId: id => elements[id], Date, Math, Number };
     vm.runInContext(`let rateStatus = ${JSON.stringify(status ?? null)}, settings = ${JSON.stringify(settings)},
         settingsLoaded = ${settingsLoaded};\n${popupRender}\nrenderRateLimit();`, vm.createContext(sandbox));
     const element = elements['api-status'];

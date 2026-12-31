@@ -41,10 +41,10 @@ export function rankedPlaces(counts, limit = 4) {
 }
 
 /** "since Dec 8", naming the year only when it isn't the current one. Empty when unknown. */
-export function sinceLabel(since, now = Date.now(), locale = undefined) {
+export function sinceLabel(since, now = Date.now(), locale = undefined, format = date => `since ${date}`) {
     if (typeof since !== 'number' || !Number.isFinite(since) || since <= 0 || since > now) return '';
     const date = new Date(since);
     const options = { month: 'short', day: 'numeric' };
     if (date.getFullYear() !== new Date(now).getFullYear()) options.year = 'numeric';
-    return `since ${date.toLocaleDateString(locale, options)}`;
+    return format(date.toLocaleDateString(locale, options));
 }
